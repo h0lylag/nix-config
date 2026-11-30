@@ -182,6 +182,7 @@ in
             llm-agents.packages.${pkgs.stdenv.hostPlatform.system}.claude-desktop
             pkgs.blockbench
             pkgs.mumble
+            pkgs.obsidian
           ];
 
           system.stateVersion = "25.05";
