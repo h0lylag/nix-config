@@ -94,7 +94,8 @@ stdenv.mkDerivation (finalAttrs: {
     echo ${finalAttrs.version} > $share/VERSION
 
     engineVersion=$(sed -n 's/^project(strata VERSION \([0-9.]*\).*/\1/p' ../CMakeLists.txt)
-    install -Dm755 strata strata-device -t $share/components/engine/$engineVersion-linux-x86_64-hip
+    install -Dm755 strata strata-device ${finalAttrs.passthru.vision}/bin/strata-vision \
+      -t $share/components/engine/$engineVersion-linux-x86_64-hip
 
     # strata_cli and the server are Python; the engine finds its GPU
     # libraries through its RPATH.
@@ -128,8 +129,42 @@ stdenv.mkDerivation (finalAttrs: {
     PY
   '';
 
-  # Strata's model preparation reads GGUF files with this checkout's gguf-py.
-  passthru = { inherit llamaCpp; };
+  passthru = {
+    # Strata's model preparation reads GGUF files with this checkout's gguf-py.
+    inherit llamaCpp;
+
+    # The CPU picture reader, which Strata looks for beside the engine. This
+    # is upstream's portable AVX2 build: ggml's CPU flash attention needs the
+    # encoder's head size to be a multiple of the vector width, so an AVX-512
+    # build reads pictures more slowly.
+    vision = stdenv.mkDerivation {
+      pname = "strata-vision";
+      inherit (finalAttrs) version src;
+      sourceRoot = "${finalAttrs.src.name}/tools/vision";
+
+      nativeBuildInputs = [
+        cmake
+        ninja
+      ];
+
+      cmakeFlags = [ (lib.cmakeFeature "LLAMA_DIR" "${llamaCpp}") ];
+      ninjaFlags = [ "strata-vision" ];
+
+      installPhase = ''
+        runHook preInstall
+        install -Dm755 bin/strata-vision -t $out/bin
+        runHook postInstall
+      '';
+
+      meta = {
+        description = "Picture reader for Strata's Qwen engines";
+        homepage = "https://github.com/Niko1221/Strata";
+        license = lib.licenses.mit;
+        platforms = [ "x86_64-linux" ];
+        mainProgram = "strata-vision";
+      };
+    };
+  };
 
   meta = {
     description = "Local inference engine and OpenAI/Anthropic-compatible server for Qwen3.8-Flash-Next and other MoE models";

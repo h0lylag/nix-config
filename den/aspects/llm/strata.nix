@@ -25,9 +25,11 @@ let
     "1"
     "--context"
     "256k"
-    # The picture reader is a separate engine binary that this build lacks.
+    # Pictures go to the CPU reader, a few seconds each; the GPU reader would
+    # take about 1.4 GB of VRAM from the expert cache. Strata downloads the
+    # reader's 0.9 GB mmproj beside the model.
     "--vision"
-    "off"
+    "cpu"
     # The desktop and games share this GPU. At the default 700 MiB margin
     # amdgpu starts moving their memory into system RAM and KWin stutters.
     "--set"
