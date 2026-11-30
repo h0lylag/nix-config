@@ -36,8 +36,8 @@ in
         "hosts/relic/patches/radv-cp-dma-prefetch-sync.patch"
       ];
       why = "Tests a fix for relic's EVE multibox GPU hangs: RADV's L2 prefetches can outlive a job, and the kernel may give its VMID to another process.";
-      removeWhen = "the test ends, or Mesa waits for prefetch DMA at the end of graphics command buffers (flagged when nixpkgs-unstable moves past Mesa 26.2.5).";
-      ready = unstable.mesa.version != "26.2.5";
+      removeWhen = "the test ends, or Mesa waits for prefetch DMA at the end of graphics command buffers (flagged when nixpkgs-unstable moves past Mesa 26.3.1, which still returns early).";
+      ready = unstable.mesa.version != "26.3.1";
     };
 
     v4l2loopback-depmod = {
@@ -62,6 +62,16 @@ in
       ready =
         !(builtins.elem "--with-fft=gpl-fftw3" unstable.speexdsp.configureFlags)
         || unstable.speexdsp.version != "1.2.1";
+    };
+
+    pyfa-python-jose = {
+      files = [ "hosts/relic/default.nix" ];
+      why = "pyfa verifies EVE SSO tokens with python-jose 3.5.0, which nixpkgs marks insecure (CVE-2026-120459, an empty-HMAC-key bypass); pyfa checks RS256 tokens against CCP's key set.";
+      removeWhen = "nixpkgs-unstable's pyfa no longer depends on an insecure python-jose.";
+      ready =
+        !lib.any (
+          p: (p.pname or "") == "python-jose" && (p.meta.knownVulnerabilities or [ ]) != [ ]
+        ) unstable.pyfa.propagatedBuildInputs;
     };
 
     trayscale-ipn-bus = {
