@@ -128,6 +128,9 @@
 - `scripts/strata-ab/ab.sh` A/B-tests relic's Strata settings through runtime drop-ins
   and restores the unit, sysctls and Strata's launch choices on exit; `compare.py` pairs
   answers to the same prompt. It stops Maya, since the model servers share the GPU.
+- `scripts/llama-ab/ab.sh` runs the same benchmark against llama-server builds and flags
+  on Strata's Qwen3.8-Flash-Next model, as a transient unit sandboxed like
+  `llama-cpp.service`; its results read with the same `compare.py`.
 - Keep tools required by a host or service declarative in the appropriate aspect, host,
   or package; use `comma` only for transient agent and maintenance work.
 

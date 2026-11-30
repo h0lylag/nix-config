@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Measure one running Strata server: decode, fresh-prompt prefill, first-token logprobs.
+"""Measure one running Strata or llama-server: decode, fresh-prompt prefill, first-token logprobs.
 
-Timings come from the server's own request history (GET /metrics), not from wall clock.
-Per-request arms (--tune) are interleaved on the same engine; engine-level arms need a
-restart and are driven by ab.sh, which calls this once per arm.
+Timings come from the server, not from wall clock: Strata's request history (GET /metrics), or
+the `timings` object of each llama-server response (--backend llama). Per-request arms (--tune)
+are interleaved on the same engine; engine-level arms need a restart and are driven by ab.sh
+(or ../llama-ab/ab.sh), which calls this once per arm.
 
 No two requests of one run share their text: the engine keeps recently fetched experts and
 earlier answers around, and repeating an answer it just wrote measured up to 20% faster. Round r
@@ -110,7 +111,7 @@ def newest_since(base, t0):
     return rec if (rec.get("time") or 0) >= t0 - 1 else {}
 
 
-def chat(base, model, content, max_tokens, tune, thinking, logprobs=False):
+def chat(base, model, content, max_tokens, tune, thinking, logprobs=False, backend="strata"):
     body = {
         "model": model,
         "messages": [{"role": "user", "content": content}],
@@ -121,7 +122,10 @@ def chat(base, model, content, max_tokens, tune, thinking, logprobs=False):
         "stream": False,
         "chat_template_kwargs": {"enable_thinking": thinking},
     }
-    if tune:
+    if tune and backend == "llama":
+        # llama-server reads per-request settings such as "speculative.n_max" from the body.
+        body.update(tune)
+    elif tune:
         body["strata_tune"] = tune
     if logprobs:
         body["logprobs"] = True
@@ -141,13 +145,26 @@ def corpus_text(paths, chars):
     return "".join(out)[:chars]
 
 
-def run_one(base, model, kind, content, max_tokens, tune, thinking, pid):
+def llama_record(resp):
+    """The fields of Strata's request record that llama-server's `timings` object also has."""
+    t = resp.get("timings") or {}
+    return {
+        "decode_tok_s": t.get("predicted_per_second"),
+        "prompt_ms": t.get("prompt_ms"),
+        "prompt_read": t.get("prompt_n"),
+        "reused": t.get("cache_n"),
+        "drafts_offered": t.get("draft_n"),
+        "drafts_accepted": t.get("draft_n_accepted"),
+    }
+
+
+def run_one(base, model, kind, content, max_tokens, tune, thinking, pid, backend="strata"):
     e0 = evicted_ms(pid)
     t0 = time.time()
-    resp = chat(base, model, content, max_tokens, tune, thinking)
+    resp = chat(base, model, content, max_tokens, tune, thinking, backend=backend)
     wall = time.time() - t0
     e1 = evicted_ms(pid)
-    rec = newest_since(base, t0)
+    rec = llama_record(resp) if backend == "llama" else newest_since(base, t0)
     usage = resp.get("usage") or {}
     return {
         "kind": kind,
@@ -188,7 +205,7 @@ def memory_snapshot(pid):
     return out
 
 
-def first_token_dists(base, model, corpus):
+def first_token_dists(base, model, corpus, backend="strata"):
     """First-token top-20 logprobs: the short prompts, then four ~4K-token prompts that the prompt path
     reads in batches (the matrix-core prompt switches only act on those). Identical text in every arm."""
     probes = list(KL_PROMPTS)
@@ -197,7 +214,7 @@ def first_token_dists(base, model, corpus):
         probes += [text[i * 13500:(i + 1) * 13500] + "\n\nSummarise the code above in one sentence." for i in range(4)]
     dists = []
     for p in probes:
-        resp = chat(base, model, p, 1, None, False, logprobs=True)
+        resp = chat(base, model, p, 1, None, False, logprobs=True, backend=backend)
         lp = (((resp.get("choices") or [{}])[0].get("logprobs") or {}).get("content") or [{}])[0]
         dists.append({a["token"]: a["logprob"] for a in lp.get("top_logprobs", [])})
     return dists
@@ -218,11 +235,14 @@ def main():
     ap.add_argument("--prefill", default="16000,64000", help="fresh prompt sizes in tokens, comma list, '' for none")
     ap.add_argument("--long-tokens", type=int, default=256, help="answer length after each fresh long prompt")
     ap.add_argument("--corpus", action="append", default=[], help="directory of .py files for long prompts")
+    ap.add_argument("--backend", choices=["strata", "llama"], default="strata")
+    ap.add_argument("--pid", help="engine pid for the KFD eviction counter (default: find Strata's engine)")
     args = ap.parse_args()
 
     base = args.url.rstrip("/")
     model = http(base + "/v1/models")["data"][0]["id"]
-    pid = engine_pid()
+    pid = args.pid or engine_pid()
+    backend = args.backend
     arms = [json.loads(t) for t in args.tune] or [{}]
     rnd = random.Random(1234)
     results = {"label": args.label, "model": model, "engine_pid": pid, "decode": [], "prefill": [], "kl": None,
@@ -230,7 +250,7 @@ def main():
     print(f"{args.label}: engine {pid}, GPU queues evicted {results['evicted_ms_at_start']} ms since start", flush=True)
 
     # Warm-up: the first request after a start pays one-time costs.
-    run_one(base, model, "warmup", "Say hello in five words.", 32, None, args.thinking, pid)
+    run_one(base, model, "warmup", "Say hello in five words.", 32, None, args.thinking, pid, backend)
 
     kinds = [k for k in args.kinds.split(",") if k] if args.kinds else list(DECODE_PROMPTS)
     for r in range(args.rounds):
@@ -240,7 +260,7 @@ def main():
             for ti, tune in order:
                 subject = r + ti
                 rec = run_one(base, model, kind, decode_prompt(kind, subject), args.max_tokens, tune or None,
-                              args.thinking, pid)
+                              args.thinking, pid, backend)
                 rec["round"] = r
                 rec["subject"] = subject % len(DECODE_PROMPTS[kind][1])
                 results["decode"].append(rec)
@@ -256,7 +276,7 @@ def main():
             # borrowed expert-cache slots: the case larger prompt chunks can slow down.
             content = (f"[fresh {args.label} {time.time_ns()}]\nExplain what this code does, file by file, "
                        f"in detail.\n\n{text}")
-            rec = run_one(base, model, f"prefill{n}", content, args.long_tokens, None, False, pid)
+            rec = run_one(base, model, f"prefill{n}", content, args.long_tokens, None, False, pid, backend)
             rec["tok_s"] = (round(rec["prompt_read"] / (rec["prompt_ms"] / 1000), 1)
                             if rec.get("prompt_read") and rec.get("prompt_ms") else None)
             results["prefill"].append(rec)
@@ -264,7 +284,7 @@ def main():
                   f"then {rec['completion_tokens']} tok at {rec['decode_tok_s']} tok/s  "
                   f"evict+{rec['evicted_ms_delta']} ms", flush=True)
 
-    results["kl"] = first_token_dists(base, model, args.corpus)
+    results["kl"] = first_token_dists(base, model, args.corpus, backend)
     results["memory_gib"] = memory_snapshot(pid)
     print(f"{args.label}: memory GiB {json.dumps(results['memory_gib'])}", flush=True)
 
