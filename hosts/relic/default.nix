@@ -8,7 +8,6 @@ in
     users.chris.classes = [ "homeManager" ];
     home-manager.module = inputs.home-manager-unstable.nixosModules.home-manager;
     nixpkgs = inputs.nixpkgs-unstable;
-    specialArgs = { inherit (inputs) llm-agents; };
   };
 
   den.aspects.relic = {
@@ -31,7 +30,6 @@ in
         {
           config,
           pkgs,
-          llm-agents,
           ...
         }:
 
@@ -174,9 +172,6 @@ in
             pkgs.pgadmin4-desktopmode
             pkgs.gimp3-with-plugins
             pkgs.local.insta360-studio
-            llm-agents.packages.${pkgs.stdenv.hostPlatform.system}.omp
-            llm-agents.packages.${pkgs.stdenv.hostPlatform.system}.claude-code
-            llm-agents.packages.${pkgs.stdenv.hostPlatform.system}.claude-desktop
             pkgs.blockbench
             pkgs.mumble
             pkgs.obsidian
