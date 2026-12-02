@@ -16,12 +16,10 @@
       # mcp provides mcp.server.fastmcp.FastMCP for the client bridge (the
       # standalone fastmcp 3.x is a different package). Pinned to python313
       # because unstable's default python3 is 3.14, whose package set is not yet
-      # fully built in the cache. angr is intentionally omitted: its recipe is
-      # broken at this nixpkgs pin (missing setuptools-rust) and the server only
-      # imports it lazily for one binary-analysis tool, so its absence does not
-      # affect startup or the other tools. Add `angr` back once it builds.
+      # fully built in the cache.
       pythonEnv = pkgs.python313.withPackages (
         ps: with ps; [
+          angr
           flask
           requests
           psutil

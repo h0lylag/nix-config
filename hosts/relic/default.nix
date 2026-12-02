@@ -12,10 +12,7 @@ in
   };
 
   den.aspects.relic = {
-    nixos.nixpkgs.overlays = [
-      overlays.v4l2loopback
-      overlays.mumble
-    ];
+    nixos.nixpkgs.overlays = [ overlays.mumble ];
 
     # pyfa checks EVE SSO tokens with python-jose; see workarounds.nix.
     nixos.nixpkgs.config.permittedInsecurePackages = [ "python3.14-python-jose-3.5.0" ];

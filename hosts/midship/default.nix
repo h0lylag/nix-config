@@ -8,8 +8,6 @@ in
   den.hosts.x86_64-linux.midship.specialArgs = { inherit (inputs) eve-ops-hub eve-price-check; };
 
   den.aspects.midship = {
-    nixos.nixpkgs.overlays = [ overlays.php ];
-
     includes = [ den.aspects.common ];
 
     nixos.imports = [

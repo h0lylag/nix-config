@@ -19,17 +19,6 @@ in
       ready = lib.versionAtLeast stable.nginx.version "1.31.9";
     };
 
-    php-security-pin = {
-      files = [
-        "overlays/replacements/php.nix"
-        "hosts/midship/default.nix"
-        "flake.nix"
-      ];
-      why = "PHP 8.4.27 fixes PHP2Shell (CVE-2026-109618, CVE-2026-109619) on midship.";
-      removeWhen = "nixpkgs ships PHP 8.4.27 or later; also drop the nixpkgs-php input.";
-      ready = lib.versionAtLeast stable.php.version "8.4.27";
-    };
-
     radv-cp-dma-prefetch-sync = {
       files = [
         "hosts/relic/default.nix"
@@ -38,18 +27,6 @@ in
       why = "Tests a fix for relic's EVE multibox GPU hangs: RADV's L2 prefetches can outlive a job, and the kernel may give its VMID to another process.";
       removeWhen = "the test ends, or Mesa waits for prefetch DMA at the end of graphics command buffers (flagged when nixpkgs-unstable moves past Mesa 26.3.1, which still returns early).";
       ready = unstable.mesa.version != "26.3.1";
-    };
-
-    v4l2loopback-depmod = {
-      files = [
-        "overlays/fixes/v4l2loopback.nix"
-        "hosts/relic/default.nix"
-      ];
-      why = "Kernel 7.2's depmod index files collide with the kernel's own; backports NixOS/nixpkgs#575861.";
-      removeWhen = "nixpkgs-unstable includes NixOS/nixpkgs#575861.";
-      ready = builtins.elem "DEPMOD=true" (
-        unstable.linuxPackages_latest.v4l2loopback.installFlags or [ ]
-      );
     };
 
     mumble-speexdsp-fftw = {
@@ -106,20 +83,6 @@ in
       ready = stable.vscode.version != "1.144.0";
     };
 
-    open-webui-disabled = {
-      files = [ "den/aspects/llm/default.nix" ];
-      why = "open-webui 0.12.3 fails to build on nixpkgs-unstable's Python 3.14.";
-      removeWhen = "open-webui builds again (flagged once it moves past 0.12.3); re-enable it on relic.";
-      ready = unstable.open-webui.version != "0.12.3";
-    };
-
-    hexstrike-angr = {
-      files = [ "den/aspects/hexstrike.nix" ];
-      why = "angr's recipe fails to build at the nixpkgs-unstable pin (missing setuptools-rust).";
-      removeWhen = "angr builds again (flagged once it moves past 9.2.193); add it back to the env.";
-      ready = unstable.python313Packages.angr.version != "9.2.193";
-    };
-
     hexstrike-python313 = {
       files = [ "den/aspects/hexstrike.nix" ];
       why = "nixpkgs-unstable's default Python 3.14 package set was not fully cached.";
@@ -148,13 +111,6 @@ in
       why = "The Django, Pydantic and Uvicorn overrides rebuild Celery and its stack from source; their tests and test-only trees made each deploy slow.";
       removeWhen = "Prism v1 is removed from 5teak, or the overrides above go away.";
       ready = null;
-    };
-
-    uplift-qui-tests = {
-      files = [ "hosts/coagulation/containers/uplift/default.nix" ];
-      why = "qui's upstream tests fail, so uplift builds it locally with checks disabled.";
-      removeWhen = "qui's tests pass (flagged once it moves past 1.32.0).";
-      ready = unstable.qui.version != "1.32.0";
     };
 
     maya-thp-disable = {

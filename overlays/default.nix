@@ -33,7 +33,4 @@ in
   vscode = import ./fixes/vscode.nix;
   mumble = import ./fixes/mumble.nix;
   trayscale = import ./fixes/trayscale.nix;
-  v4l2loopback = import ./fixes/v4l2loopback.nix;
-
-  php = import ./replacements/php.nix { inherit inputs; };
 }
