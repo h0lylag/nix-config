@@ -90,6 +90,10 @@ in
       # from plain hipBLAS.
       STRATA_HIPBLASLT_TUNING = "${strata}/share/strata/tools/hip/gfx1100-hipblaslt-100202.txt";
       STRATA_INSTALL_DIR = "${stateDir}/install";
+      # omp reaches this server by its MagicDNS name (local.omp.llmHost in
+      # den/aspects/omp.nix); without this the DNS-rebinding Host check answers
+      # that name with 403. IP-literal clients always pass, as before.
+      STRATA_ALLOWED_HOSTS = "relic.tail97ca.ts.net";
       # Fill the 47 GiB expert arena with O_DIRECT reads; buffered reads leave
       # a second copy of the expert files in the page cache.
       STRATA_UNBUFFERED_LOAD = "1";

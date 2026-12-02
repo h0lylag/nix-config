@@ -20,7 +20,16 @@ in
       den.aspects.rea
       #den.aspects.hexstrike
       den.aspects.llm
+      den.aspects.omp
     ];
+
+    homeManager.local.omp.machineNotes = ''
+      You are running locally on `relic`
+      - Role: Main desktop and gaming machine.
+      - CPU: AMD Ryzen 9 7950X3D
+      - GPU: AMD Radeon RX 7900 XTX, 24GB VRAM
+      - System RAM: 96GB
+    '';
 
     nixos.imports = [
       (

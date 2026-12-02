@@ -9,7 +9,16 @@
       den.aspects.desktop
       den.aspects.distributed-build-client
       den.aspects.rea
+      den.aspects.omp
     ];
+
+    homeManager.local.omp.machineNotes = ''
+      You are running locally on `backwash`
+      - Role: Mobile workstation.
+      - CPU: AMD Ryzen 5 PRO 8640HS
+      - GPU: AMD Radeon 760M (iGPU), no discrete GPU
+      - System RAM: 16GB
+    '';
 
     nixos.imports = [
       (
