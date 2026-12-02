@@ -1159,11 +1159,11 @@
         "uv2nix": "uv2nix_2"
       },
       "locked": {
-        "lastModified": 1795049549,
-        "narHash": "sha256-noNKoGEgu6qc/InrcYci67V1JySx7tB1mVTn0bBZnNE=",
+        "lastModified": 1795064155,
+        "narHash": "sha256-FgcjpVIGsP1JdXWkFEPt/kwPObcgNyxAE74SXG85Lhs=",
         "ref": "refs/heads/main",
-        "rev": "cf95f6c39fc6fb05e9953596b6741252ad18744d",
-        "revCount": 143,
+        "rev": "4d0ca639036996d033dd658ce9dcefd81aca0623",
+        "revCount": 151,
         "type": "git",
         "url": "ssh://git@github.com/Outback-Steakhouse-Of-Pancakes/prism.git"
       },
