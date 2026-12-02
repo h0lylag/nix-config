@@ -78,9 +78,9 @@ in
         "overlays/fixes/fastmcp.nix"
         "den/aspects/workstation.nix"
       ];
-      why = "fastmcp 3.2.3's stateful proxy client tests fail in the sandbox with a cancel-scope RuntimeError, which blocks mcp-nixos.";
-      removeWhen = "nixpkgs ships a fastmcp newer than 3.2.3 whose tests pass without the skip.";
-      ready = stable.python3Packages.fastmcp.version != "3.2.3";
+      why = "fastmcp's test suite is not sandbox-stable: 3.2.3 had cancel-scope failures in its stateful proxy client tests, and 3.4.7 times out 3-9 different tests per run in its 5.8K-test suite when the desktop is loaded. The check phase is disabled; it gates mcp-nixos.";
+      removeWhen = "nixpkgs ships a fastmcp whose test suite passes reproducibly in the Nix sandbox under load; then re-enable doCheck and verify.";
+      ready = null;
     };
 
     hexstrike-python313 = {
