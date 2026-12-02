@@ -40,7 +40,6 @@ in
 
       nixpkgs.overlays = [
         overlays.fastmcp
-        overlays.vscode
       ];
 
       # Workstation machines get systemd-resolved for VPN compatibility (mullvad, etc.)

@@ -42,13 +42,23 @@ in
     };
 
     pyfa-python-jose = {
-      files = [ "hosts/relic/default.nix" ];
+      files = [ "den/aspects/gaming.nix" ];
       why = "pyfa verifies EVE SSO tokens with python-jose 3.5.0, which nixpkgs marks insecure (CVE-2026-120459, an empty-HMAC-key bypass); pyfa checks RS256 tokens against CCP's key set.";
-      removeWhen = "nixpkgs-unstable's pyfa no longer depends on an insecure python-jose.";
+      removeWhen = "neither nixpkgs channel's pyfa depends on an insecure python-jose.";
       ready =
-        !lib.any (
+        !(lib.any (
           p: (p.pname or "") == "python-jose" && (p.meta.knownVulnerabilities or [ ]) != [ ]
-        ) unstable.pyfa.propagatedBuildInputs;
+        ) stable.pyfa.propagatedBuildInputs)
+        && !(lib.any (
+          p: (p.pname or "") == "python-jose" && (p.meta.knownVulnerabilities or [ ]) != [ ]
+        ) unstable.pyfa.propagatedBuildInputs);
+    };
+
+    prism-python-jose = {
+      files = [ "hosts/coagulation/containers/5teak/default.nix" ];
+      why = "prism-django's django-esi depends on python-jose 3.5.0, which nixpkgs marks insecure (CVE-2026-120459); Prism's ESI client uses JWS, not the vulnerable HMAC path.";
+      removeWhen = "Prism v1 is removed from 5teak, or django-esi drops python-jose.";
+      ready = null;
     };
 
     trayscale-ipn-bus = {
@@ -71,16 +81,6 @@ in
       why = "fastmcp 3.2.3's stateful proxy client tests fail in the sandbox with a cancel-scope RuntimeError, which blocks mcp-nixos.";
       removeWhen = "nixpkgs ships a fastmcp newer than 3.2.3 whose tests pass without the skip.";
       ready = stable.python3Packages.fastmcp.version != "3.2.3";
-    };
-
-    vscode-ripgrep-path = {
-      files = [
-        "overlays/fixes/vscode.nix"
-        "den/aspects/workstation.nix"
-      ];
-      why = "VS Code 1.144 moved its bundled ripgrep to @vscode/ripgrep-universal/bin/linux-x64/rg, so nixpkgs' postPatch fails removing the old path.";
-      removeWhen = "nixpkgs' vscode postPatch handles the new ripgrep path (flagged once stable moves past VS Code 1.144.0).";
-      ready = stable.vscode.version != "1.144.0";
     };
 
     hexstrike-python313 = {

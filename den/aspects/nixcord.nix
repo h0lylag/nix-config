@@ -24,7 +24,7 @@
         clearUrls.enable = true;
         copyFileContents.enable = true;
         crashHandler.enable = true;
-        expressionCloner.enable = true;
+        expressionManager.enable = true;
         fakeNitro = {
           enable = true;
           enableEmojiBypass = false;
@@ -34,7 +34,7 @@
         };
         fixImagesQuality.enable = true;
         fixSpotifyEmbeds.enable = true;
-        fixYoutubeEmbeds.enable = true;
+        betterYouTubeEmbeds.enable = true;
         forceOwnerCrown.enable = true;
         implicitRelationships.enable = true;
         memberCount.enable = true;
@@ -87,7 +87,6 @@
           latinOnly = true;
         };
         viewRaw.enable = true;
-        youtubeAdblock.enable = true;
       };
 
       extraConfig.plugins = {

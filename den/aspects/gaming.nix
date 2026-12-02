@@ -61,6 +61,11 @@ in
         overlays.bolt-launcher
       ];
 
+      # pyfa checks EVE SSO tokens with python-jose, which nixpkgs marks
+      # insecure; see workarounds.nix. The channel's python decides the package
+      # name, so derive it instead of pinning one spelling.
+      nixpkgs.config.permittedInsecurePackages = [ pkgs.python3Packages.python-jose.name ];
+
       # Gaming support - Steam with remote play
       programs.steam = {
         enable = lib.mkDefault true;

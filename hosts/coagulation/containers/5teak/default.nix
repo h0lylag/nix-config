@@ -77,6 +77,10 @@ in
       config =
         { config, pkgs, ... }:
         {
+          # prism-django's django-esi depends on python-jose, which nixpkgs
+          # marks insecure; see workarounds.nix.
+          nixpkgs.config.permittedInsecurePackages = [ "python3.13-python-jose-3.5.0" ];
+
           imports = [
             ../../../../modules/sftp-chroot.nix
             ./services/postgresql.nix

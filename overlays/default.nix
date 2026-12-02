@@ -30,7 +30,6 @@ in
 
   bolt-launcher = import ./fixes/bolt-launcher.nix;
   fastmcp = import ./fixes/fastmcp.nix;
-  vscode = import ./fixes/vscode.nix;
   mumble = import ./fixes/mumble.nix;
   trayscale = import ./fixes/trayscale.nix;
 }
