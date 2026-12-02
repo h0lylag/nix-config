@@ -35,6 +35,9 @@ in
       runAsRoot = false;
       swtpm.enable = true;
     };
+    # The guests stay boot-disabled: no autostart flags, and a host boot must
+    # not resurrect them from saved state either. Start them by hand with virsh.
+    onBoot = "ignore";
     onShutdown = "shutdown";
   };
 
