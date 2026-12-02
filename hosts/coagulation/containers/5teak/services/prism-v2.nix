@@ -21,6 +21,7 @@
       "prism-processor.service"
       "prism-resolver.service"
       "prism-sender.service"
+      "prism-5teaktools.service"
       "prism-killfeed.service"
       "prism-killdays.service"
     ];
