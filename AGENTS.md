@@ -6,6 +6,8 @@
   [`.agents/skills/den/SKILL.md`](.agents/skills/den/SKILL.md). It covers Den's
   structure, aspects, entities, policies, integrations, and validation
   with primary-source references. Load its supporting references only as needed.
+- Before you read any code here, read the `nix` skill (`skill://nix`) if it is installed on this
+  machine. It applies to every Nix task (NixOS, Home Manager, packages, flakes, Determinate settings).
 
 ## Scope
 
@@ -125,6 +127,8 @@
   `den/colmena.nix` defines the deployment hive.
 - `scripts/nix-update.sh <package>[.<subpackage>] [options...]` runs `nix-update`
   on local recipes, using a package's `passthru.updateScript` when it defines one.
+- `scripts/deploy-prism.sh` runs `nix flake update prism` and commits the `flake.lock` change
+  locally. Run it only when asked: it makes a commit and moves one input.
 - `scripts/strata-ab/ab.sh` A/B-tests relic's Strata settings through runtime drop-ins
   and restores the unit, sysctls and Strata's launch choices on exit; `compare.py` pairs
   answers to the same prompt. It stops Maya, since the model servers share the GPU.
