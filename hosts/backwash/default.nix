@@ -18,6 +18,11 @@
       - CPU: AMD Ryzen 5 PRO 8640HS
       - GPU: AMD Radeon 760M (iGPU), no discrete GPU
       - System RAM: 16GB
+
+      ## Sudo
+      - sudo can authenticate with fingerprint reader, it only works in a
+        pty-backed shell. Run `sudo -v` first in a pty and present a finger 
+        when prompted; that caches the credential for the following commands.
     '';
 
     nixos.imports = [
@@ -50,6 +55,16 @@
           boot.kernel.sysctl = {
             "vm.swappiness" = 100;
             "vm.page-cluster" = 0;
+          };
+
+          # Reserve 2 of the 12 threads and ~4 GiB of the 14 GiB RAM for the
+          # desktop while Nix builds run locally; heavy builds mostly go to
+          # coagulation through distributed-builds anyway. The quota also
+          # covers the parallel make/ninja threads a single job spawns.
+          nix.settings.max-jobs = 10;
+          systemd.services.nix-daemon.serviceConfig = {
+            CPUQuota = "1000%";
+            MemoryHigh = "10G";
           };
 
           systemd.oomd.enable = true;
