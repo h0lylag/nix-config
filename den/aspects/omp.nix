@@ -91,6 +91,14 @@
                   4 GiB of VRAM stays reserved for the desktop. Big builds or a
                   second model there stall inference and potentially crash the machine.
                   Be aware of the memory footprint of any work you do on `relic`.
+                - Before a build on `relic`, read MemAvailable (about 15 GB with
+                  strata loaded). Any memory cap you set must fit under it: a cap
+                  larger than free memory protects nothing, and the build OOMs.
+                - Switching `relic` restarts strata when its unit changes, which
+                  ends your turn. Run the switch detached and log to a file. A
+                  transient systemd unit has no HOME and a PATH without
+                  nixos-rebuild, and root's git refuses /etc/nixos until
+                  `safe.directory` lists it.
 
                 ## Nix
 
@@ -104,6 +112,7 @@
                 ## Git
 
                 - Leave commits to the user. Never push to any remote unless the user explicitly requests it.
+                  Each push needs its own request: a yes to one push does not cover later ones.
                 - Suggest an appropriate commit message when changes are ready.
                   - Use a concise Conventional Commit summary with bullets for notable changes when useful.
                   - Do not include validation, test results, linting, formatting, or other verification status.
