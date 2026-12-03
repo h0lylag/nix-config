@@ -36,11 +36,7 @@
             firewall.allowedTCPPorts = [
               80
               443
-              7777
-              8888
-              25565
             ];
-            firewall.allowedUDPPorts = [ 7777 ];
           };
 
           # Tailscale's recommended UDP forwarding offloads for subnet/exit-node routing.

@@ -197,25 +197,6 @@ in
     virtualHosts."prism-v1.gravemind.sh" = prismEdge;
 
     ########################################
-    # mc.gravemind.sh (minecraft map proxy)
-    ########################################
-    virtualHosts."mc.gravemind.sh" = {
-      forceSSL = true;
-      useACMEHost = "gravemind.sh";
-
-      locations."/" = {
-        proxyPass = "http://minecraft:8100/";
-        proxyWebsockets = true;
-        extraConfig = ''
-          proxy_set_header Host $host;
-          proxy_set_header X-Real-IP $remote_addr;
-          proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-          proxy_set_header X-Forwarded-Proto $scheme;
-        '';
-      };
-    };
-
-    ########################################
     # git.gravemind.sh (Forgejo)
     ########################################
     virtualHosts."git.gravemind.sh" = {
@@ -465,30 +446,6 @@ in
     };
 
   };
-
-  # Game server stream proxies
-  services.nginx.streamConfig = ''
-    server {
-      listen 25565;
-      proxy_pass minecraft:25565;
-    }
-
-    # satisfactory.gravemind.sh -> satisfactory tailscale host
-    server {
-      listen 7777;
-      proxy_pass satisfactory:7777;
-    }
-
-    server {
-      listen 7777 udp;
-      proxy_pass satisfactory:7777;
-    }
-
-    server {
-      listen 8888;
-      proxy_pass satisfactory:8888;
-    }
-  '';
 
   # Nginx logs
   systemd.services.nginx.serviceConfig.ReadWritePaths = [ "/var/log/nginx/" ];

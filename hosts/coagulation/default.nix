@@ -39,7 +39,6 @@
             ./podman/default.nix
             ./libvirt/default.nix
             ../../modules/mail2discord.nix
-            ./services/netdata.nix
             ./services/samba.nix
             ./services/smartmon-helper.nix
           ];

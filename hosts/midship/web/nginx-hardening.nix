@@ -12,7 +12,6 @@
         "prices.gravemind.sh"
         "prism.gravemind.sh"
         "prism-v1.gravemind.sh"
-        "mc.gravemind.sh"
         "git.gravemind.sh"
         "willamettemachine.com"
         "lambdafleet.org"

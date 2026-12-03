@@ -1,15 +1,14 @@
 { den, ... }:
 let
-  # Only active NixOS containers. Zanzibar remains disabled.
+  # Only active NixOS containers. Zanzibar, minecraft, and satisfactory remain
+  # disabled.
   containerModules = {
     "5teak" = ./5teak;
     "cortana" = ./cortana;
     "imgcat" = ./imgcat;
     "lmdaf-auth" = ./lmdaf-auth;
     "lockout" = ./lockout;
-    "minecraft" = ./minecraft;
     "sanctuary" = ./sanctuary;
-    "satisfactory" = ./satisfactory;
     "tombstone" = ./tombstone;
     "uplift" = ./uplift;
     "waterworks" = ./waterworks;
