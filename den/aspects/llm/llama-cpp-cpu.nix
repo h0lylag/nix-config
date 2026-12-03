@@ -33,6 +33,10 @@ in
     # firewall opens only tailscale0, keeping the LAN closed.
     host = "::";
 
+    # Not the default 8080: coagulation's cadvisor container (currently
+    # disabled in podman/default.nix) publishes 8080.
+    port = 8090;
+
     # No model is set, so llama-server runs as a router: it starts with
     # nothing loaded and loads the preset a request names, on demand.
     modelsPreset = models // {

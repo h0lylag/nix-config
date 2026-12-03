@@ -4,5 +4,12 @@
 # again at the current pin.
 { ... }:
 {
-  services.open-webui.enable = true;
+  services.open-webui = {
+    enable = true;
+
+    # Not the module's default 8080: llama-server binds [::]:8080, and Open
+    # WebUI starts at boot, so a later start of llama-cpp failed to bind.
+    # Matches coagulation's Open WebUI port.
+    port = 3000;
+  };
 }

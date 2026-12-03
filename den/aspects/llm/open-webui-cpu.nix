@@ -7,7 +7,7 @@
     enable = true;
 
     # Reachable only over the tailnet, like llama-server: the firewall opens
-    # only tailscale0. llama-server already takes 8080.
+    # only tailscale0. Not the module's default 8080, which cadvisor uses here.
     host = "::";
     port = 3000;
 
