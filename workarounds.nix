@@ -83,6 +83,16 @@ in
       ready = null;
     };
 
+    omp-full-skill-descriptions = {
+      files = [
+        "den/aspects/workstation.nix"
+        "den/aspects/patches/omp-full-skill-descriptions.patch"
+      ];
+      why = "omp cuts skill descriptions over 100 characters and rewrites them with the smol model (strata), which drops trigger words and queues requests on strata at every start.";
+      removeWhen = "omp has a setting to list skills with their full descriptions and no compression.";
+      ready = null;
+    };
+
     hexstrike-python313 = {
       files = [ "den/aspects/hexstrike.nix" ];
       why = "nixpkgs-unstable's default Python 3.14 package set was not fully cached.";

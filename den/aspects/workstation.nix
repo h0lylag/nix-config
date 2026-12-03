@@ -162,7 +162,9 @@ in
         mdformat
         opencode
         inputs.llm-agents.packages.${pkgs.stdenv.hostPlatform.system}.pi
-        inputs.llm-agents.packages.${pkgs.stdenv.hostPlatform.system}.omp
+        (inputs.llm-agents.packages.${pkgs.stdenv.hostPlatform.system}.omp.overrideAttrs (old: {
+          patches = (old.patches or [ ]) ++ [ ./patches/omp-full-skill-descriptions.patch ];
+        }))
         inputs.llm-agents.packages.${pkgs.stdenv.hostPlatform.system}.claude-code
         inputs.llm-agents.packages.${pkgs.stdenv.hostPlatform.system}.claude-desktop
       ];

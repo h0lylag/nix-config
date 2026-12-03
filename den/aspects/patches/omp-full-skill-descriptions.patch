@@ -1,0 +1,45 @@
+--- a/packages/coding-agent/src/extensibility/skill-descriptions.ts
++++ b/packages/coding-agent/src/extensibility/skill-descriptions.ts
+@@ -548,38 +548,13 @@
+ 
+ 	/** Read the session's frozen prompt hints without starting new model work. */
+ 	snapshot(skills: readonly Skill[]): Array<Skill & { description: string }> {
+-		return skills.map(skill => ({
+-			...skill,
+-			description: this.#hints.peek(keyFor(skill), previewSkillDescription(skill.description)),
+-		}));
++		return skills.map(skill => ({ ...skill, description: skill.description }));
+ 	}
+ 
++	// Local patch: list every skill with its full authored description. No
++	// truncation, and no model compression requests.
+ 	render(skills: readonly Skill[]): Array<Skill & { description: string }> {
+-		if (skills.length === 0) return [];
+-		// Authored descriptions already within the preview budget need no model
+-		// compression: use them verbatim so exclusions survive. Only truly
+-		// short input qualifies — `previewSkillDescription` truncates longer
+-		// text to fit, which must still schedule compression. `keyFor` runs
+-		// only for long descriptions that may schedule compression.
+-		const requests = skills.map((skill): RoutingHintRequest | undefined =>
+-			skill.description.replace(/\s+/g, " ").trim().length <= MAX_PREVIEW_CHARS
+-				? undefined
+-				: {
+-						key: keyFor(skill),
+-						name: skill.name,
+-						description: skill.description,
+-						placeholder: previewSkillDescription(skill.description),
+-						activity: "Optimizing skills",
+-						render: () =>
+-							prompt.render(compressDescriptionPrompt, { name: skill.name, description: skill.description }),
+-					},
+-		);
+-		const hints = this.#hints.hints(requests.filter(request => request !== undefined));
+-		let next = 0;
+-		return skills.map((skill, index) => ({
+-			...skill,
+-			description: requests[index] ? hints[next++] : previewSkillDescription(skill.description),
+-		}));
++		return skills.map(skill => ({ ...skill, description: skill.description }));
+ 	}
+ 
+ 	/** Start compression held by `deferCompression`; later renders schedule theirs immediately. */
