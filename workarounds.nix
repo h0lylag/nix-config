@@ -154,6 +154,20 @@ in
       ready = unstable.python3Packages ? dirhash;
     };
 
+    nom-unknown-activity-type = {
+      files = [
+        "overlays/fixes/nix-output-monitor.nix"
+        "den/aspects/packages.nix"
+      ];
+      why = "Determinate Nix 3.23+ logs activity type 10113, which nix-output-monitor 2.2.0 rejects, flooding `nh os switch` with ParseNixJSONMessageError lines; apply the upstream fix (maralorn/nix-output-monitor#321).";
+      removeWhen = "stable nixpkgs carries the fix (NixOS/nixpkgs#576147 backported) or ships a nom release after 2.2.0.";
+      ready =
+        lib.any (p: lib.hasPrefix "d48ff7935da72a5a5764ee8c5358d38417b0f337" p.name) (
+          stable.nix-output-monitor.patches or [ ]
+        )
+        || lib.versionOlder "2.2.0" stable.nix-output-monitor.version;
+    };
+
     harbor-build-pins = {
       files = [ "pkgs/harbor/package.nix" ];
       why = "harbor pins uv_build>=0.13.5 for its build backend and certifi>=2026.10.19; both exceed the locked inputs, so relax the build-system pin and skip the wheel runtime-deps check.";

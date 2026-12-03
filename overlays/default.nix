@@ -31,5 +31,6 @@ in
   bolt-launcher = import ./fixes/bolt-launcher.nix;
   fastmcp = import ./fixes/fastmcp.nix;
   mumble = import ./fixes/mumble.nix;
+  nix-output-monitor = import ./fixes/nix-output-monitor.nix;
   trayscale = import ./fixes/trayscale.nix;
 }

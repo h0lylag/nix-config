@@ -9,6 +9,7 @@ in
       nixpkgs.overlays = [
         overlays.sources
         overlays.local
+        overlays.nix-output-monitor
       ];
     };
 }
