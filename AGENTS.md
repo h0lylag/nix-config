@@ -67,8 +67,10 @@
   `den/aspects/distributed-build.nix` pairs coagulation's builder aspect with the
   client aspect. Clients log in as `nix-ssh` with their SSH host keys, so a new
   client's host public key must be added there.
-  `den/aspects/llm/` runs llama-server as a router; each file in its `models/`
-  directory is a preset that clients select by file name.
+  `den/aspects/llm/` runs llama-server as a router; each file in a `models/`
+  subdirectory is a preset that clients select by file name. The `llm` aspect
+  is relic's GPU stack (`models/gpu/`); `llm-cpu` is coagulation's CPU-only
+  llama-server and Open WebUI (`models/cpu/`).
 - Each host explicitly declares `users.chris`. `users/chris/default.nix` owns the
   shared account through Den's `user` class, opts into `host-aspects` projection,
   and imports the shared Home Manager configuration. Workstation account settings

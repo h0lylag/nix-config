@@ -1,20 +1,10 @@
 { lib, pkgs, ... }:
 let
-  # Each file in ./models is a model preset: a set of llama-server flags that
-  # clients select by name (the file name minus .nix is the preset id).
-  #
-  # The flags are tuned for relic's 24 GiB GPU. The presets set no -ngl, so
-  # layer placement is left to llama.cpp's autofit: for the MoE presets it
-  # keeps the attention path and KV cache in VRAM and leaves the expert
-  # weights in system RAM.
-  models =
-    lib.mapAttrs'
-      (file: _: lib.nameValuePair (lib.removeSuffix ".nix" file) (import (./models + "/${file}")))
-      (
-        lib.filterAttrs (file: type: type == "regular" && lib.hasSuffix ".nix" file) (
-          builtins.readDir ./models
-        )
-      );
+  # relic's llama-server: the presets in ./models/gpu are tuned for its
+  # 24 GiB GPU. They set no -ngl, so layer placement is left to llama.cpp's
+  # autofit: for the MoE presets it keeps the attention path and KV cache in
+  # VRAM and leaves the expert weights in system RAM.
+  models = import ./presets.nix lib ./models/gpu;
 in
 {
   services.llama-cpp = {

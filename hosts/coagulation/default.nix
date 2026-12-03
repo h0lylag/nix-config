@@ -22,6 +22,7 @@
       den.aspects.common
       den.aspects.coagulation-containers
       den.aspects.distributed-build-server
+      den.aspects.llm-cpu
     ];
     nixos.imports = [
       (
