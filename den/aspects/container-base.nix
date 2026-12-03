@@ -42,6 +42,12 @@
         # Containers have their own NixOS evaluation, outside Den user routing.
         imports = [ (den.lib.aspects.resolve "user" den.aspects.chris) ];
         extraGroups = [ "media" ];
+        # homelab-data-collector SSHes to each container from backwash, so the
+        # laptop key is declared for container accounts only; the Den user
+        # entity keeps its own key set for hosts.
+        openssh.authorizedKeys.keys = [
+          "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHsbltezi3shyqLwiPwXPaZ+t4VRGWfDevZypt7mMqMr chris@backwash"
+        ];
       };
 
       # Basic packages
