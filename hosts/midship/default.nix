@@ -5,7 +5,10 @@
   den.hosts.x86_64-linux.midship.specialArgs = { inherit (inputs) eve-ops-hub eve-price-check; };
 
   den.aspects.midship = {
-    includes = [ den.aspects.common ];
+    includes = [
+      den.aspects.common
+      den.aspects.distributed-build-client
+    ];
 
     nixos.imports = [
       (

@@ -38,7 +38,7 @@
     ./aspects/star-citizen.nix
     ./aspects/base.nix
     ./aspects/common.nix
-    ./aspects/distributed-build-client.nix
+    ./aspects/distributed-build.nix
     ./aspects/m75q.nix
     ./aspects/workstation.nix
     ./aspects/plasma.nix

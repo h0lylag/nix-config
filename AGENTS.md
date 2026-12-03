@@ -27,8 +27,9 @@
 - `hosts/old-midship` archives the powered-off former server and is not imported.
 - `turf` is a single-disk VPS targeted as the M75q Tailscale exit node.
 - `coagulation` is the rackmount homelab server for ZFS storage, NixOS containers,
-  a Podman runtime, and libvirt Windows guests.
-- `warlock` is an Oracle Cloud free-tier VPS and distributed-build client.
+  a Podman runtime, and libvirt Windows guests. It is also the remote Nix builder.
+- `warlock` is an Oracle Cloud free-tier VPS.
+- backwash, midship, turf and warlock send their builds to coagulation.
 
 ## Networking
 
@@ -61,8 +62,11 @@
   `hosts/coagulation/containers/den.nix` selects active containers. The six M75q
   hosts share `hosts/m75q-hardware-common.nix` and `hosts/m75q-disko-common.nix`.
 - `den/aspects/` owns shared configuration bundles, including base/common,
-  workstation/gaming, distributed-build clients, package configuration, Tailscale, and
+  workstation/gaming, distributed builds, package configuration, Tailscale, and
   SOPS age-key setup. The SOPS age-key aspect owns the upstream SOPS module import.
+  `den/aspects/distributed-build.nix` pairs coagulation's builder aspect with the
+  client aspect. Clients log in as `nix-ssh` with their SSH host keys, so a new
+  client's host public key must be added there.
   `den/aspects/llm/` runs llama-server as a router; each file in its `models/`
   directory is a preset that clients select by file name.
 - Each host explicitly declares `users.chris`. `users/chris/default.nix` owns the

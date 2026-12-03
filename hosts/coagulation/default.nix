@@ -21,6 +21,7 @@
     includes = [
       den.aspects.common
       den.aspects.coagulation-containers
+      den.aspects.distributed-build-server
     ];
     nixos.imports = [
       (
@@ -195,7 +196,8 @@
             sopsFile = ../../secrets/mail2discord.yaml;
           };
 
-          # Allow remote build clients (e.g. warlock) to submit jobs
+          # Lets wheel users drive builds here, e.g. `nixos-rebuild --build-host`.
+          # Build clients use nix-ssh from the distributed-build-server aspect.
           nix.settings.trusted-users = [
             "root"
             "@wheel"
@@ -203,12 +205,6 @@
 
           nix.settings.max-jobs = "auto";
           nix.settings.cores = 0;
-
-          users.users.root.openssh.authorizedKeys.keys = [
-            "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIN3EJWXIpGw2EqerocPxtqLSiDliO+wGe9tIH7K3zhF2 root@warlock" # warlock builder key
-            "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILqmh1Y6OnTH+xQVCSwBj2Zq5VVCp2dLjfWgDlPaSOI/ root@nixos" # backwash builder key
-            "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICqq7m4zc9RQ2Nk6rr1FfgSh/31n6vfQnsOW9K83aUKC root@midship" # midship builder key
-          ];
 
           system.stateVersion = "25.11";
         }
