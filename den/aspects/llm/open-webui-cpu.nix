@@ -8,7 +8,11 @@
 
     # Reachable only over the tailnet, like llama-server: the firewall opens
     # only tailscale0. Not the module's default 8080, which cadvisor uses here.
-    host = "::";
+    #
+    # IPv4, not "::": uvicorn binds "::" IPv6-only, and MagicDNS resolves
+    # coagulation to its IPv4 tailnet address, so http://coagulation:3000
+    # was refused.
+    host = "0.0.0.0";
     port = 3000;
 
     environment = {
