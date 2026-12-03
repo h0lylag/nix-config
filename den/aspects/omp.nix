@@ -26,6 +26,14 @@
         description = "Host name omp's local LLM providers are reached under.";
       };
 
+      # MagicDNS name of the host running the CPU llama-server router; its
+      # presets are the den/aspects/llm/models/cpu ones (port 8090).
+      options.local.omp.llmCpuHost = lib.mkOption {
+        type = lib.types.str;
+        default = "coagulation.tail97ca.ts.net";
+        description = "Host name omp's CPU llama-server provider is reached under.";
+      };
+
       # omp's custom-endpoint registry (docs: "Add the endpoint to
       # ~/.omp/agent/models.yml"). Managed here so every omp host gets the same
       # providers; omp's own /model additions would replace the symlink.
@@ -71,6 +79,17 @@
                     reasoningEffortMap:
                       medium: high
                       xhigh: max
+            coagulation:
+              baseUrl: http://${config.local.omp.llmCpuHost}:8090/v1
+              auth: none
+              api: openai-completions
+              models:
+                - id: qwen3.6-35b
+                  name: Qwen3.6-35B A3B Q4_K_XL (coagulation CPU)
+                  reasoning: true
+                  input: [text, image]
+                  contextWindow: 131072
+                  maxTokens: 32768
         '';
       };
 
