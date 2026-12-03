@@ -1,6 +1,9 @@
-# About 3B active parameters, so the fastest of the CPU presets.
+# About 3B active parameters, so the faster of the CPU presets. File names
+# are relative to /var/lib/llm-models; see llama-swap-cpu.nix.
 {
-  hf-repo = "unsloth/Qwen3.6-35B-A3B-GGUF:UD-Q4_K_XL";
+  model = "Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf";
+  # Vision: lets it read pictures.
+  mmproj = "Qwen3.6-35B-A3B-mmproj-BF16.gguf";
 
   ctx-size = 131072;
 

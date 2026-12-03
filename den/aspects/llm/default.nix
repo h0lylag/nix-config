@@ -9,9 +9,9 @@
     ./websearch.nix
   ];
 
-  # coagulation's CPU-only stack: llama-server and Open WebUI in front of it.
+  # coagulation's CPU-only stack: llama-swap and Open WebUI in front of it.
   den.aspects.llm-cpu.nixos.imports = [
-    ./llama-cpp-cpu.nix
+    ./llama-swap-cpu.nix
     ./open-webui-cpu.nix
   ];
 }

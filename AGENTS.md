@@ -70,7 +70,8 @@
   `den/aspects/llm/` runs llama-server as a router; each file in a `models/`
   subdirectory is a preset that clients select by file name. The `llm` aspect
   is relic's GPU stack (`models/gpu/`); `llm-cpu` is coagulation's CPU-only
-  llama-server and Open WebUI (`models/cpu/`).
+  stack: llama-swap starting ik_llama.cpp's llama-server per preset
+  (`models/cpu/`, files in `/var/lib/llm-models`), with Open WebUI in front.
 - Each host explicitly declares `users.chris`. `users/chris/default.nix` owns the
   shared account through Den's `user` class, opts into `host-aspects` projection,
   and imports the shared Home Manager configuration. Workstation account settings
