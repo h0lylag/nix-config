@@ -150,8 +150,8 @@
 
                 ## Nix
 
-                - The NixOS system configuration lives in /etc/nixos. When doing work
-                  there, read /etc/nixos/AGENTS.md first and follow it.
+                - The NixOS system configuration lives in `/etc/nixos`. When doing work
+                  there, read `/etc/nixos/AGENTS.md` first and follow it.
                 - For any Nix or NixOS work, load the `nix` skill first and follow it. It
                   covers option and package lookups, the local flake fallbacks, and the
                   validate-and-report workflow; it also points to the `den` skill.

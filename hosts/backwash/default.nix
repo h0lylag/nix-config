@@ -13,11 +13,12 @@
     ];
 
     homeManager.local.omp.machineNotes = ''
-      You are running locally on `backwash`
-      - Role: Mobile workstation.
+      This machine is `backwash`
+      - Role: Laptop
       - CPU: AMD Ryzen 5 PRO 8640HS
       - GPU: AMD Radeon 760M (iGPU), no discrete GPU
-      - System RAM: 16GB
+      - RAM: 16GB
+      - Config: `/etc/nixos/hosts/backwash/`
 
       ## Sudo
       - sudo can authenticate with fingerprint reader, it only works in a
