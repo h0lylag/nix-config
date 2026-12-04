@@ -73,6 +73,16 @@ in
         && lib.versionAtLeast unstable.trayscale.version "0.20.0";
     };
 
+    llama-cpp-qwen4 = {
+      files = [
+        "overlays/fixes/llama-cpp.nix"
+        "hosts/relic/default.nix"
+      ];
+      why = "nixpkgs-unstable's llama.cpp 1.1.0 predates Qwen4 support (ggml-org/llama.cpp#33626: chat template, tool-call parsing, tokenizer); relic builds the b12973 tag for its qwen4-35b preset.";
+      removeWhen = "nixpkgs-unstable ships a llama.cpp release after 1.1.0 that includes #33626.";
+      ready = lib.versionOlder "1.1.0" unstable.llama-cpp-rocm.version;
+    };
+
     fastmcp-proxy-tests = {
       files = [
         "overlays/fixes/fastmcp.nix"

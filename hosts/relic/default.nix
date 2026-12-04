@@ -11,7 +11,10 @@ in
   };
 
   den.aspects.relic = {
-    nixos.nixpkgs.overlays = [ overlays.mumble ];
+    nixos.nixpkgs.overlays = [
+      overlays.llama-cpp
+      overlays.mumble
+    ];
 
     includes = [
       den.aspects.common
