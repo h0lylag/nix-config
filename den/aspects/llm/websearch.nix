@@ -107,6 +107,9 @@ in
     # llama-server only spawns stdio MCP servers, and its unit's
     # MemoryDenyWriteExecute breaks Node, so mcp-searxng runs as its own
     # service behind mcp-proxy.
+    # llama-server refuses MCP on a non-loopback host without an API key;
+    # it is reachable only over the tailnet.
+    llama-cpp.settings.allow-unauthenticated-tools = true;
     llama-cpp.settings.mcp-servers-config = (pkgs.formats.json { }).generate "llama-cpp-mcp.json" {
       mcpServers.searxng = {
         command = lib.getExe pkgs.mcp-proxy;
