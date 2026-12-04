@@ -177,6 +177,7 @@ in
             pkgs.rustdesk-flutter
             pkgs.pgadmin4-desktopmode
             pkgs.gimp3-with-plugins
+            pkgs.local.gta6
             pkgs.local.insta360-studio
             pkgs.blockbench
             pkgs.mumble
