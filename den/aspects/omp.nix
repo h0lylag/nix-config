@@ -126,27 +126,27 @@
         # The path exists hand-written on relic, so take it over.
         force = true;
         text =
+          let
+            # The machine the LLM servers live on, as a bare name matching the
+            # backticks in each host's machineNotes.
+            modelMachine = lib.head (lib.splitString "." config.local.omp.llmHost);
+          in
           lib.concatStringsSep "\n" (
             lib.filter (s: s != "") [
               config.local.omp.machineNotes
               ''
                 ## Local model constraints
 
-                - Strata serves one conversation at a time, tailnet-wide; other
-                  clients queue. Never fan out subagents or parallel sessions on it.
-                - `relic` runs tight: strata holds ~67 of its 96 GB RAM with swap
-                  off, the model's expert cache streams misses over PCIe, and
-                  4 GiB of VRAM stays reserved for the desktop. Big builds or a
-                  second model there stall inference and potentially crash the machine.
-                  Be aware of the memory footprint of any work you do on `relic`.
-                - Before a build on `relic`, read MemAvailable (about 15 GB with
-                  strata loaded). Any memory cap you set must fit under it: a cap
-                  larger than free memory protects nothing, and the build OOMs.
-                - Switching `relic` restarts strata when its unit changes, which
-                  ends your turn. Run the switch detached and log to a file. A
-                  transient systemd unit has no HOME and a PATH without
-                  nixos-rebuild, and root's git refuses /etc/nixos until
-                  `safe.directory` lists it.
+                - The LLM model servers run on `${modelMachine}`. If you are
+                  working on `${modelMachine}`, be careful: the model holds most
+                  of the machine's memory with swap off, and big builds, parallel
+                  agent sessions, or a second model can stall inference or crash
+                  the machine. Check free memory before any build; caps bigger
+                  than free memory protect nothing.
+                - The models serve one conversation at a time, tailnet-wide; other
+                  clients queue. Never fan out subagents or parallel sessions.
+                - Switching `${modelMachine}`'s configuration can restart the model
+                  and end your turn: run the switch detached, logging to a file.
 
                 ## Nix
 
