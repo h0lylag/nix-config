@@ -29,11 +29,11 @@ let
   # all runners) set. Add one here, under the name gta6 use takes.
   runners = {
     victory-xmem =
-      victory-xmem "victory-xmem" "71317d70773e5930ff73feb3bde2fe3867a12cf7"
-        "sha256-4ESmmcabbWaY+fPBTW4kDcdCqKD9oegKifFKt8i+a2g=";
-    victory-xmem-head =
-      victory-xmem "victory-xmem-head" "dc9b7b57794b5fc74e18cece2430799f9e85f04c"
+      victory-xmem "victory-xmem" "dc9b7b57794b5fc74e18cece2430799f9e85f04c"
         "sha256-FuOopm4vgAV0YPRuQbce1jOJpNNq5MG07yj9Ehd5kAg=";
+    victory-xmem-head =
+      victory-xmem "victory-xmem-head" "0fd7614bf0b5507e4d0dfb98b73cf8036b3ff641"
+        "sha256-jrCehWtBsjhD0uItP9E++BmXV7VZ6CGnv4KvtVWTwiU=";
   };
   default-runner = "victory-xmem";
 
