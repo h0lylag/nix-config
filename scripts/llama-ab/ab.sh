@@ -41,6 +41,10 @@ Options:
                      over SWEEP_KINDS (code,explain,json,refactor)
   --tune JSON        a per-request arm for --sweep, merged into the request body;
                      repeatable ('{}' is the default arm)
+  --agent            after the bench, replay an agent session on each arm (agent.py:
+                     a long opening, then short turns that each add a tool result);
+                     AGENT_ARGS passes options to agent.py
+  --agent-only       run only the agent session, not the bench
 
 Environment: STOCK and BOOSTS (llama.cpp store paths), MODEL_DIR and MODEL_FILE,
 DRAFT, PORT (8090). Results go to $OUT (default ~/.local/state/llama-ab/<time>).
@@ -70,7 +74,7 @@ MEM_MIN_MIB=${MEM_MIN_MIB:-6144}
 SUDO=(sudo)
 [[ -n ${SUDO_ASKPASS:-} ]] && SUDO=(sudo -A)
 
-stop_others=0 rounds=3 prefill=16000,64000 sweep="" tunes=() arms=()
+stop_others=0 rounds=3 prefill=16000,64000 sweep="" tunes=() arms=() agent=0 run_bench=1
 while (($#)); do
   case $1 in
     -h | --help) usage; exit 0 ;;
@@ -79,6 +83,8 @@ while (($#)); do
     --prefill) prefill=$2; shift ;;
     --sweep) sweep=$2; shift ;;
     --tune) tunes+=("$2"); shift ;;
+    --agent) agent=1 ;;
+    --agent-only) agent=1 run_bench=0 ;;
     --*=* | [!-]*) arms+=("$1") ;;
     *) echo "unknown option $1" >&2; usage >&2; exit 2 ;;
   esac
@@ -258,7 +264,15 @@ i=0
 for arm in "${arms[@]}"; do
   i=$((i + 1))
   if start_arm "$arm"; then
-    bench --label "$i-$arm" --rounds "$rounds" --prefill "$prefill" | tee "$OUT/$i-$arm.txt" || true
+    if ((run_bench)); then
+      bench --label "$i-$arm" --rounds "$rounds" --prefill "$prefill" | tee "$OUT/$i-$arm.txt" || true
+    fi
+    if ((agent)); then
+      # The bench's prompts are still in the prompt cache; this conversation shares no prefix with them.
+      # shellcheck disable=SC2086
+      python3 -I "$here/agent.py" --url "$URL" --out "$OUT" --label "$i-$arm" ${AGENT_ARGS:-} |
+        tee "$OUT/$i-$arm.agent.txt" || true
+    fi
   fi
   # After the stop, so the log ends with what the server prints on exit.
   stop_unit
@@ -279,4 +293,9 @@ if [[ -n $sweep ]]; then
   echo "=== sweep $sweep: $(cat "$OUT/$sweep.headroom" 2>/dev/null)"
 fi
 
-python3 -I "$bench_dir/compare.py" "$OUT" | tee "$OUT/summary.txt"
+if ((run_bench)) || [[ -n $sweep ]]; then
+  python3 -I "$bench_dir/compare.py" "$OUT" | tee "$OUT/summary.txt"
+fi
+if ((agent)); then
+  grep -h '^AGENT ' "$OUT"/*.agent.txt 2>/dev/null | tee "$OUT/agent-summary.txt" || true
+fi
