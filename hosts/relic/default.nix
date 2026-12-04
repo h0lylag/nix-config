@@ -14,6 +14,7 @@ in
     nixos.nixpkgs.overlays = [
       overlays.llama-cpp
       overlays.mumble
+      overlays.unsloth-desktop
     ];
 
     includes = [
@@ -185,6 +186,7 @@ in
             pkgs.blockbench
             pkgs.mumble
             pkgs.obsidian
+            pkgs.unsloth-desktop
           ];
 
           system.stateVersion = "25.05";

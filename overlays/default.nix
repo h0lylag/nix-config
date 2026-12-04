@@ -34,4 +34,5 @@ in
   mumble = import ./fixes/mumble.nix;
   nix-output-monitor = import ./fixes/nix-output-monitor.nix;
   trayscale = import ./fixes/trayscale.nix;
+  unsloth-desktop = import ./fixes/unsloth-desktop.nix;
 }
