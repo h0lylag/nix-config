@@ -17,7 +17,8 @@
 
       # MagicDNS name of the host running the local model servers. One name
       # works from every tailnet machine and survives IP reassignment; the
-      # servers' ports are the den/aspects/llm/ ones (strata 8081, maya 8099).
+      # servers' ports are the den/aspects/llm/ ones (strata 8081, maya 8099,
+      # llama-cpp 8080).
       # relic's strata also answers to this name (STRATA_ALLOWED_HOSTS there),
       # because its DNS-rebinding Host check rejects names it does not know.
       options.local.omp.llmHost = lib.mkOption {
@@ -79,6 +80,34 @@
                     reasoningEffortMap:
                       medium: high
                       xhigh: max
+            llama-cpp:
+              baseUrl: http://${config.local.omp.llmHost}:8080/v1
+              auth: none
+              api: openai-completions
+              models:
+                - id: qwen4-35b
+                  name: Qwen4-35B A3B UD-IQ4_XS (relic llama.cpp)
+                  reasoning: true
+                  thinking:
+                    efforts: [low, high, xhigh]
+                    mode: effort
+                  input: [text, image]
+                  contextWindow: 262144
+                  maxTokens: 32768
+                  compat:
+                    thinkingFormat: qwen-chat-template
+                    qwenTemplateReasoningEffort: true
+                    supportsReasoningEffort: true
+                    maxTokensField: max_tokens
+                    extraBody:
+                      temperature: 0.7
+                      top_p: 0.8
+                      presence_penalty: 1.5
+                    whenThinking:
+                      extraBody:
+                        temperature: 1.0
+                        top_p: 0.95
+                        presence_penalty: 0.0
             coagulation:
               baseUrl: http://${config.local.omp.llmCpuHost}:8090/v1
               auth: none

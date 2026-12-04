@@ -1,9 +1,12 @@
 { lib, pkgs, ... }:
 let
   # relic's llama-server: the presets in ./models/gpu are tuned for its
-  # 24 GiB GPU. They set no -ngl, so layer placement is left to llama.cpp's
+  # 24 GiB GPU. Most set no -ngl, so layer placement is left to llama.cpp's
   # autofit: for the MoE presets it keeps the attention path and KV cache in
-  # VRAM and leaves the expert weights in system RAM.
+  # VRAM and leaves the expert weights in system RAM. qwen4-35b places its
+  # experts itself: autofit cannot see the desktop's VRAM use. At 256K context it
+  # keeps them in RAM behind a 10200 MiB VRAM cache, leaving ~1.7 GiB free;
+  # amdgpu starts evicting near 1 GiB.
   models = import ./presets.nix lib ./models/gpu;
 in
 {
