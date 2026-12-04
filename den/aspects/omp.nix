@@ -154,8 +154,7 @@
                   there, read /etc/nixos/AGENTS.md first and follow it.
                 - For any Nix or NixOS work, load the `nix` skill first and follow it. It
                   covers option and package lookups, the local flake fallbacks, and the
-                  validate-and-report workflow; it also points to the `den` skill for
-                  repositories that use den.
+                  validate-and-report workflow; it also points to the `den` skill.
 
                 ## Git
 
@@ -165,6 +164,15 @@
                   - Use a concise Conventional Commit summary with bullets for notable changes when useful.
                   - Do not include validation, test results, linting, formatting, or other verification status.
                   - Do not include co-attribution.
+
+                ## GitHub
+
+                - All GitHub API work goes through the `gh` CLI, never curl or an
+                  MCP. Filter with `--jq`; fetch file contents with
+                  `-H "Accept: application/vnd.github.raw+json" repos/o/r/contents/<path>?ref=<rev>`.
+                - Two traps: search needs `-X GET` (fields otherwise force POST),
+                  and `--paginate --slurp` already returns one JSON array — pipe to
+                  plain `jq '[.[].data...]'`, never `jq -s`.
               ''
             ]
           )
