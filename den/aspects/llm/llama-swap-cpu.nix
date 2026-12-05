@@ -13,63 +13,55 @@ let
   #     hf download <repo> <file> --local-dir /var/lib/llm-models
   modelDir = "/var/lib/llm-models";
 
-  servers = {
-    # ik_llama.cpp, from llama-bench on 2026-12-02 (t/s, prompt / generate):
-    #   Qwen3.6-35B-A3B  upstream, socket 0, 14 threads      67.6 / 12.1
-    #                    ik, socket 0, 14 threads           126.4 / 20.4
-    #                    ik, both sockets, 28 threads       203.2 / 25.4
-    #   gpt-oss-120b     upstream, socket 0, 14 threads      46.0 / 12.1
-    #                    ik, socket 0, 14 threads            70.1 / 13.1
-    #                    ik, both sockets, 28 threads       121.2 / 18.9
-    # After an 8192-token prompt, Qwen generated 10.1 (upstream, socket 0),
-    # 19.0 (ik, socket 0) and 21.8 (ik, both sockets). ik's -rtr, -muge and
-    # -thp options moved results by 3-8%.
-    ik = pkgs.local.ik-llama-cpp;
-
-    # Upstream llama.cpp. nixpkgs builds without -march=native, and under
-    # Nix ggml then enables no x86 extensions at all, so list Skylake-SP's.
-    # GGML_AVX512 is AVX-512 F/CD/VL/DQ/BW and does not imply the AVX2 and
-    # FMA paths; the CPU has no VNNI, BF16 or AMX.
-    upstream = pkgs.llama-cpp.overrideAttrs (old: {
-      cmakeFlags =
-        old.cmakeFlags
-        ++ map (flag: lib.cmakeBool flag true) [
-          "GGML_SSE42"
-          "GGML_AVX"
-          "GGML_AVX2"
-          "GGML_FMA"
-          "GGML_F16C"
-          "GGML_BMI2"
-          "GGML_AVX512"
-        ];
-    });
-  };
-  server = lib.getExe' servers.ik "llama-server";
+  # ik_llama.cpp, the only server here. llama-bench t/s, prompt / generate,
+  # Qwen3.6-35B-A3B, 28 threads, --numa distribute, ubatch 2048:
+  #   2026-12-02, upstream llama.cpp, socket 0, 14 threads    67.6 /  12.1
+  #   2026-12-02, ik, socket 0, 14 threads                   126.4 /  20.4
+  #   2026-12-02, ik, both sockets, 28 threads               203.2 /  25.4
+  # Measured 2026-12-05 with -pg 512,128 -r 2, --no-mmap:
+  #   ctx 131072, plain (the old configuration)              233.5 /  17.7
+  #   ctx 262144, -rtr -muge (shipped)                       206.6 /  20.0
+  # ik's -rtr repacks interleaved tensors and -muge merges each expert's up
+  # and gate projections at load. Both cost prompt processing, which still
+  # runs 4x the 512-token default, and buy 13% on generation - the workload
+  # here is generation-dominated, so they are on.
+  #
+  # -thp is deliberately not set. In this fork it only reaches MAP_HUGETLB
+  # through llama_mmap, and llama_model_loader::init_mappings skips that when
+  # use_mmap is off, so with --no-mmap below it is inert: a run with -thp
+  # loaded the model with no "using THP" line in its log and AnonHugePages
+  # still 0 kB. Bench gains attributed to it were host-load noise.
+  server = lib.getExe' pkgs.local.ik-llama-cpp "llama-server";
 
   presets = import ./presets.nix lib ./models/cpu;
 
-  # Flags every model gets. Both servers take them in this form; ik's
-  # parser does not accept --flag=value.
+  # Flags every model gets. ik's argument parser does not accept --flag=value,
+  # so toArgs below passes each flag and its value as separate arguments.
   common = {
     host = "127.0.0.1";
     port = "\${PORT}"; # a llama-swap macro
     # Both sockets' physical cores, with memory interleaved below. With 56
     # threads, hyperthreads included, ik's Qwen generated 8.5 t/s instead of
-    # 25.4. Upstream is the other way round: on both sockets it generated
-    # 7.3-8.0 t/s against 12.1 on one, so switching back to it means
-    # 14 threads and socket 0 again.
+    # 25.4.
     threads = 28;
     threads-batch = 28;
-    # Prompt processing: 67.6 t/s at 2048 against 56.6 at the default 512
-    # and 57.3 at 4096 on upstream; ik was also fastest at 2048.
+    # Prompt processing: 67.6 t/s at 2048 against 56.6 at the default 512 and
+    # 57.3 at 4096, llama-bench on 2026-12-02.
     ubatch-size = 2048;
+    # ik's two CPU tensor knobs, measured on this box 2026-12-05: generation
+    # 17.7 -> 20.0 t/s, prompt processing 233.5 -> 206.6. -rtr repacks
+    # interleaved tensors, -muge merges each expert's up and gate projections.
+    # The load log confirms both engage ("Repacked 331 tensors", "repacking
+    # up/gate experts weight in layer N").
+    run-time-repack = true;
+    merge-up-gate-experts = true;
     # Read the weights into anonymous memory. A mmap of a file on ZFS is
     # cached twice, in the ARC and the page cache, and the page-cache copy
     # can be dropped under pressure and read back mid-generation.
     no-mmap = true;
     flash-attn = "on";
-    # Chat templates from the GGUF: gpt-oss's format and tool calls need
-    # them. Upstream enables this by default; ik does not.
+    # Chat templates from the GGUF: they carry Qwen's thinking switch and
+    # tool-call format, and ik does not enable this by default.
     jinja = true;
     parallel = 1;
   };
@@ -122,7 +114,8 @@ in
     port = 8090;
 
     settings = {
-      # Reading gpt-oss's 63 GB into RAM takes minutes.
+      # Reading the 21 GB preset into RAM takes about 30 seconds; leave room
+      # for a larger model.
       healthCheckTimeout = 900;
       # Unload after 30 idle minutes, returning the memory to the host.
       globalTTL = 1800;
@@ -141,10 +134,9 @@ in
   systemd.tmpfiles.rules = [ "d ${modelDir} 0755 root root -" ];
 
   # Interleave model memory across both sockets, so the 28 threads draw on
-  # both sockets' memory bandwidth; ik scales across them (see above).
-  # gpt-oss's 63 GB also does not fit in one socket's free memory. Matches
-  # the benchmarks, which ran under numactl --interleave=all with threads
-  # left to the scheduler. llama-swap's llama-server children inherit it.
+  # both sockets' memory bandwidth; ik scales across them (see above). Matches
+  # the benchmarks, which ran under numactl --interleave=all with threads left
+  # to the scheduler. llama-swap's llama-server children inherit it.
   systemd.services.llama-swap.serviceConfig = {
     NUMAPolicy = "interleave";
     NUMAMask = "all";

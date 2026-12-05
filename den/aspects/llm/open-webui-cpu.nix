@@ -27,8 +27,8 @@
       OPENAI_API_BASE_URL = "http://127.0.0.1:${toString config.services.llama-swap.port}/v1";
       OPENAI_API_KEY = "none";
 
-      # Reading a model into RAM takes minutes (63 GB for gpt-oss), so
-      # wait for the first token far longer than the default.
+      # Reading a model into RAM takes tens of seconds, and a long answer
+      # takes minutes, so wait for the first token far longer than the default.
       AIOHTTP_CLIENT_TIMEOUT = "3600";
     };
   };
