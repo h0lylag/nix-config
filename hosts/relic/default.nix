@@ -102,9 +102,15 @@ in
 
           systemd.oomd.enable = true;
 
-          # Samba mounts with automount to avoid UI hangs
-          # Automounts disconnect when idle to prevent freezing on network loss
           fileSystems = {
+            "/mnt/nvme-970" = {
+              device = "/dev/disk/by-uuid/31689015-fa99-4eaf-b366-8d065efcfb53";
+              fsType = "ext4";
+              options = [ "nofail" ];
+            };
+
+            # Samba mounts with automount to avoid UI hangs
+            # Automounts disconnect when idle to prevent freezing on network loss
             "/mnt/hdd-pool/main" = {
               device = "//10.1.1.5/main";
               fsType = "cifs";
