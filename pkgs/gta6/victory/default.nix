@@ -15,12 +15,16 @@
   rsync,
   systemd,
   util-linux,
+  procps,
   wineWow64Packages,
   xwin,
   rustup,
   llvmPackages,
   lld,
   proton-ge-bin,
+  gitMinimal,
+  libnotify,
+  glib,
   # A VIctory tree: lobomfz/VIctory-xmem or a fork sharing its setup.sh pins.
   pname,
   version,
@@ -77,6 +81,32 @@ let
     url = "https://loathingKernel.github.io/proton-upscalers/amdxcffx64_v4.1.1_398EA93C15D554EFB7ECE1F4CD057554.xz";
     hash = "sha256-Xem22fVHWg8mIuTLzojN5Gxokp2b0LvDU8cAVpl7t3E=";
   };
+  # The gta6master trainer (MIT, open source): Windows loader + DLL that
+  # injects into the VIctory runner by window. Pinned release asset.
+  gta6master = fetchurl {
+    url = "https://github.com/oakboat/gta6master/releases/download/2026-11-30/gta6master-2026-11-30-x64.zip";
+    hash = "sha256-CQ21up5uJ+qYQj0aF2j0YLkeW7MCzVAi0sY38pldQjg=";
+  };
+
+  # Unzipped once, at the pin. The runner copies it to its own state dir,
+  # where the trainer may write logs and settings.
+  gta6master-app = stdenvNoCC.mkDerivation {
+    pname = "${pname}-gta6master";
+    inherit version;
+    dontUnpack = true;
+    nativeBuildInputs = [ unzip ];
+    # The zip's Chinese quick-start is named in an 8-bit codepage; skip the
+    # mojibake, keep the code, examples and licenses.
+    installPhase = ''
+      runHook preInstall
+      mkdir -p $out
+      cd $out
+      unzip -q ${gta6master} 'gta6master.exe' 'gta6master-cli.exe' 'gta6master.dll' 'examples/*' 'README.md' 'LICENSE*'
+      test -f gta6master.exe -a -f gta6master-cli.exe -a -f gta6master.dll
+      runHook postInstall
+    '';
+    meta.license = lib.licenses.mit;
+  };
 
   # Everything of the runner's deps/ except the Windows SDK, laid out where
   # its scripts look. The launcher links each entry into deps/.
@@ -101,7 +131,11 @@ let
       # The zip's paths use backslashes: unzip warns and exits 1.
       unzip -q -j ${dxc} 'bin?x64?dxcompiler.dll' 'bin?x64?dxil.dll' -d $out/dxc || true
       test -f $out/dxc/dxcompiler.dll -a -f $out/dxc/dxil.dll
-      tar -xzf ${dxvk} -C $out --strip-components 2 --wildcards '*/x64/dxgi.dll'
+      # DXVK's d3d11 too: code injected into the game (the trainer) reaches
+      # d3d11, and wine's builtin d3d11 handshakes with wine's builtin dxgi,
+      # which the native DXVK dxgi replaces. Same as Proton.
+      tar -xzf ${dxvk} -C $out --strip-components 2 --wildcards '*/x64/dxgi.dll' '*/x64/d3d11.dll'
+      test -f $out/dxgi.dll -a -f $out/d3d11.dll
       cp ${d3dcompiler} $out/d3dcompiler_47.dll
       cp ${fsr4-upscaler} $out/fsr4/amd_fidelityfx_upscaler_dx12.dll
       cp ${fsr4-framegen} $out/fsr4/amd_fidelityfx_framegeneration_dx12.dll
@@ -142,8 +176,16 @@ writeShellApplication {
     rsync
     systemd
     util-linux
+    # pgrep in the trainer guard; run.sh also prints its memory warning via ps.
+    procps
     wine
     xwin
+    # tools/built.sh: git so source_id stays quiet on this gitless tree, and
+    # notify-send/gdbus so a run.sh stop ("no game", "built from an older
+    # version") reaches the desktop when the desktop item starts it.
+    gitMinimal
+    libnotify
+    glib.bin
   ];
   text = ''
     runner="$GTA6_STATE"
@@ -195,6 +237,27 @@ writeShellApplication {
       rm -rf "$runner/deps/xwin-cache"
     }
 
+    # DXVK's d3d11 and the native override, for code injected into the game
+    # (the trainer): wine's builtin d3d11 handshakes with wine's builtin
+    # dxgi through DXGID3D10CreateDevice, which the native DXVK dxgi does
+    # not export - builtin d3d11 then aborts in the game's process. Proton
+    # ships DXVK's d3d11 native for the same reason. The game itself never
+    # loads d3d11; the game's own session must see the override when it
+    # starts, so a prefix touched while the game runs is fixed by the
+    # trainer case, inside the game's session. wine reads DllOverrides only
+    # from HKCU (dlls/ntdll/unix/loadorder.c), so HKCU is where it goes;
+    # HKLM entries are inert leftovers from an early attempt, deleted here.
+    install_d3d11_files() {
+      install -m 644 "$runner/deps/d3d11.dll" \
+        "$WINEPREFIX/drive_c/windows/system32/"
+    }
+    set_d3d11_override() {   # wine talks to the session owning the prefix
+      "$WINE_BIN" reg add 'HKCU\Software\Wine\DllOverrides' \
+        /v d3d11 /d native /f >/dev/null
+      "$WINE_BIN" reg delete 'HKLM\Software\Wine\DllOverrides' \
+        /v d3d11 /f >/dev/null 2>&1 || true
+    }
+
     # setup.sh's prefix and fsr4 steps, with the prefix env.sh picks.
     setup_prefix() (
       set +u
@@ -209,6 +272,15 @@ writeShellApplication {
       install -m 644 "$d/vkd3d/build/libs/d3d12/d3d12.dll" \
         "$d/vkd3d/build/libs/d3d12core/d3d12core.dll" \
         "$d/dxgi.dll" "$d/d3dcompiler_47.dll" "$d"/fsr4/system32/*.dll "$sys/"
+      install_d3d11_files
+      # Only set the override through wine when no game session holds the
+      # prefix: a wine client from this shell while the game runs would
+      # start a second wineserver on it. A held prefix without the override
+      # is fixed by the trainer case, inside the game's session.
+      if ! grep -qF 'd3d11' "$WINEPREFIX/user.reg" 2>/dev/null &&
+         ! pgrep -f "$runner/target/[^ ]*victory.exe" >/dev/null; then
+        set_d3d11_override
+      fi
     )
 
     # The CPUs sharing the largest L3, when L3 sizes differ: an X3D part's
@@ -243,6 +315,55 @@ writeShellApplication {
           exec taskset -c "$cpus" "$runner/run.sh" "$@"
         fi
         exec "$runner/run.sh" "$@"
+        ;;
+      trainer)
+        sync_runner
+        # gta6master writes its log, settings and Lua scripts beside the DLL,
+        # so it runs from a writable copy, not the store link.
+        rsync -a --delete --chmod=u+w,go-w \
+          ${gta6master-app}/ "$runner/local/gta6master/"
+        # Injecting means talking to the game's wineserver: wine keys its
+        # session socket on the prefix and the uid it runs as, and run.sh
+        # starts the game as uid 0 in its own namespaces. Do the same, with
+        # the same prefix and the same wine, or the trainer sees no windows.
+        if ! pgrep -f "$runner/target/[^ ]*victory.exe" >/dev/null; then
+          printf 'the game is not running: gta6 play first, then gta6 trainer\n' >&2
+          exit 2
+        fi
+        set +u
+        # shellcheck source=/dev/null
+        source "$runner/env.sh"   # WINEPREFIX, WINE_BIN: the game's session
+        # The prefix needs DXVK's d3d11 and its native override before the
+        # game starts, or injecting crashes the game (see install_d3d11_files).
+        # The fix runs in the game's session (uid 0, same prefix): as uid
+        # 1000 wine would find no server and start a second one on a prefix
+        # the game already holds.
+        if [[ ! -f "$WINEPREFIX/drive_c/windows/system32/d3d11.dll" ]] ||
+           ! grep -qF 'd3d11' "$WINEPREFIX/user.reg" 2>/dev/null; then
+          # shellcheck disable=SC2016  # the $1-$3 slices belong to the inner sh
+          unshare -rnm --propagation private \
+            sh -c 'install -m 644 "$1/deps/d3d11.dll" "$2/drive_c/windows/system32/" &&
+                   "$3" reg add "HKCU\Software\Wine\DllOverrides" /v d3d11 /d native /f >/dev/null &&
+                   { "$3" reg delete "HKLM\Software\Wine\DllOverrides" /v d3d11 /f >/dev/null 2>&1 || :; }' \
+            x "$runner" "$WINEPREFIX" "$WINE_BIN"
+          printf 'added the d3d11 shim to the prefix: restart the game (gta6 play), then gta6 trainer\n' >&2
+          exit 2
+        fi
+        shift
+        prog=gta6master.exe
+        case "''${1:-gui}" in
+          gui) shift || true ;;
+          list | attach | detach) prog=gta6master-cli.exe ;;
+          *)
+            printf 'trainer: [gui | list | attach PID | detach PID]\n' >&2
+            exit 2
+            ;;
+        esac
+        # the tail arg slice belongs to the inner sh, on purpose
+        # shellcheck disable=SC2016
+        exec unshare -rnm --propagation private \
+          sh -c 'cd "$1/local/gta6master" && exec "$2" "$3" "''${@:4}"' x \
+          "$runner" "$WINE_BIN" "$prog" "$@"
         ;;
       *)
         printf 'Unknown command: %s\n' "$1" >&2

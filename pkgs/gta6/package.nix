@@ -12,7 +12,7 @@
 
 let
   pname = "gta6";
-  version = "0-unstable-2026-12-03";
+  version = "0-unstable-2026-12-04";
 
   # Where the game, saves and per-runner state live: relic's 970 EVO data disk,
   # so the ~240 GiB install does not fill the boot drive. GTA6_DIR overrides it.
@@ -48,10 +48,7 @@ let
   # all runners) set. Add one here, under the name gta6 use takes.
   runners = {
     victory-xmem =
-      victory-xmem "victory-xmem" "dc9b7b57794b5fc74e18cece2430799f9e85f04c"
-        "sha256-FuOopm4vgAV0YPRuQbce1jOJpNNq5MG07yj9Ehd5kAg=";
-    victory-xmem-head =
-      victory-xmem "victory-xmem-head" "0fd7614bf0b5507e4d0dfb98b73cf8036b3ff641"
+      victory-xmem "victory-xmem" "0fd7614bf0b5507e4d0dfb98b73cf8036b3ff641"
         "sha256-jrCehWtBsjhD0uItP9E++BmXV7VZ6CGnv4KvtVWTwiU=";
     victory-xmem-head =
       victory-xmem "victory-xmem-head" "b581f7e0a8086158953a64068ba29305d5450d68"
