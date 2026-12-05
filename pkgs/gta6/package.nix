@@ -6,11 +6,18 @@
   makeDesktopItem,
   symlinkJoin,
   coreutils,
+  # findmnt in the mount guard.
+  util-linux,
 }:
 
 let
   pname = "gta6";
   version = "0-unstable-2026-12-03";
+
+  # Where the game, saves and per-runner state live: relic's 970 EVO data disk,
+  # so the ~240 GiB install does not fill the boot drive. GTA6_DIR overrides it.
+  mount-point = "/mnt/nvme-970";
+  state-dir = "${mount-point}/Games/gta6";
 
   victory-xmem =
     name: rev: hash:
@@ -50,10 +57,22 @@ let
 
   launcher = writeShellApplication {
     name = pname;
-    runtimeInputs = [ coreutils ];
+    runtimeInputs = [
+      coreutils
+      util-linux
+    ];
     text = ''
-      dir="''${GTA6_DIR:-$HOME/Games/gta6}"
+      dir="''${GTA6_DIR:-${state-dir}}"
       chosen="$dir/current-runner"
+
+      # The default state dir is on a separate disk. Refuse to build a state
+      # tree on the boot drive when that disk is not mounted. Probe the mount
+      # point, not $dir: the first run creates $dir, and findmnt only resolves
+      # paths that exist.
+      if [[ "$dir" == "${state-dir}" && "$(findmnt -T "${mount-point}" -no TARGET)" != "${mount-point}" ]]; then
+        printf '%s is not mounted: mount %s or set GTA6_DIR\n' "${mount-point}" "${mount-point}" >&2
+        exit 3
+      fi
 
       exe_of() {
         case "$1" in
