@@ -31,6 +31,18 @@ let
       };
     };
 
+  darner =
+    name: rev: hash:
+    callPackage ./darner {
+      pname = name;
+      inherit version;
+      src = fetchFromGitHub {
+        owner = "tyr0nsur";
+        repo = "Darner";
+        inherit rev hash;
+      };
+    };
+
   # Each runner is a program taking setup|shaders|warm|play [VAR=value...],
   # with GTA6_STATE (its own folder), GTA6_GAME and GTA6_SAVES (shared by
   # all runners) set. Add one here, under the name gta6 use takes.
@@ -41,6 +53,30 @@ let
     victory-xmem-head =
       victory-xmem "victory-xmem-head" "0fd7614bf0b5507e4d0dfb98b73cf8036b3ff641"
         "sha256-jrCehWtBsjhD0uItP9E++BmXV7VZ6CGnv4KvtVWTwiU=";
+    victory-xmem-head =
+      victory-xmem "victory-xmem-head" "b581f7e0a8086158953a64068ba29305d5450d68"
+        "sha256-/03vmgXMduQ3rcnH1oMuuKuMXRJ8pZKvYeYqYMJPYeE=";
+    # The rdna2-3 branch: RDNA 2/3 tuning (relic's 7900 XTX is RDNA 3), with a
+    # larger Mesa winsys patch and a pinned RADV pipeline-cache key, so
+    # winsys-only Mesa changes keep the runner's warm pipelines. Same DLL and
+    # Mesa/vkd3d/wine pins as main, so only the rev, hash and build id differ.
+    victory-xmem-rdna = callPackage ./victory {
+      pname = "victory-xmem-rdna";
+      inherit version;
+      radvBuildId = "94a2da49204f9423889fc7107d8d604091e2688e";
+      src = fetchFromGitHub {
+        owner = "lobomfz";
+        repo = "VIctory-xmem";
+        rev = "6a8696d3c83568418fb4e55ccf8a786b8939979f";
+        hash = "sha256-5JjgAuFL9IkyrlDwrd7Qen8/X19+maez9/bujkSUVmU=";
+      };
+    };
+    # Pinned to the tagged release, not the branch tip: the canonical host
+    # (git.gtahub.st) churns and is DMCA-prone, and the tags mark the builds
+    # whose darner.exe checksums upstream publishes.
+    darner =
+      darner "darner" "f3840d73d3504c30218debfbc8795b9225447317"
+        "sha256-5+et3pe8kTojU+D+VcJcyGAUPODvqidjzFF5d/AOIl0=";
   };
   default-runner = "victory-xmem";
 
@@ -99,6 +135,8 @@ let
         shaders   Prepare the game's shaders (no window while it runs).
         warm      Prepare pipelines.
         play      Start the game.
+        trainer   gta6master trainer menu (needs the game running; or
+                  trainer list|attach PID|detach PID for the CLI).
         runners   List the runners; * marks the current one.
         use NAME  Make NAME the current runner (GTA6_RUNNER overrides it).
 
@@ -109,7 +147,7 @@ let
       }
 
       case "''${1:-}" in
-        setup | shaders | warm | play)
+        setup | shaders | warm | play | trainer)
           name=$(current)
           exe=$(exe_of "$name") || { printf 'No runner %s: see gta6 runners\n' "$name" >&2; exit 2; }
           export GTA6_STATE="$dir/runners/$name" GTA6_GAME="$dir/game" GTA6_SAVES="$dir/saves"

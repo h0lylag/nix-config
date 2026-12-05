@@ -31,6 +31,9 @@
   xz,
   zlib,
   zstd,
+  # Pin RADV's pipeline-cache key (the runner's setup.sh RADV_BUILD_ID); ""
+  # keeps Mesa's own build id, so every rebuild invalidates warm pipelines.
+  radvBuildId ? "",
 }:
 
 # VIctory-xmem runs the game on its own RADV: the Mesa release its setup.sh
@@ -55,6 +58,10 @@ stdenv.mkDerivation (finalAttrs: {
   postPatch = ''
     grep -qF -- ' ${finalAttrs.src.rev})' ${victory-src}/setup.sh ||
       { echo "VIctory's setup.sh no longer pins ${finalAttrs.src.rev}" >&2; exit 1; }
+    ${lib.optionalString (radvBuildId != "") ''
+      grep -qF -- '${radvBuildId}' ${victory-src}/setup.sh ||
+        { echo "VIctory's setup.sh no longer pins RADV build id ${radvBuildId}" >&2; exit 1; }
+    ''}
   '';
 
   nativeBuildInputs = [
@@ -114,6 +121,11 @@ stdenv.mkDerivation (finalAttrs: {
     (lib.mesonOption "video-codecs" "")
     (lib.mesonOption "vulkan-layers" "")
     (lib.mesonOption "tools" "")
+  ]
+  ++ lib.optionals (radvBuildId != "") [
+    # setup.sh does the same: the id replaces this build's id in RADV's cache
+    # UUID, so a Mesa rebuild keeps the runner's warm pipelines.
+    (lib.mesonOption "radv-build-id" radvBuildId)
   ];
 
   meta = {

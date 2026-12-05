@@ -25,6 +25,8 @@
   pname,
   version,
   src,
+  # The runner's setup.sh pins RADV's pipeline-cache key; "" when it does not.
+  radvBuildId ? "",
 }:
 
 let
@@ -38,7 +40,10 @@ let
     postPatch = "patchShebangs .";
   };
 
-  mesa-radv = callPackage ./mesa.nix { victory-src = src; };
+  mesa-radv = callPackage ./mesa.nix {
+    victory-src = src;
+    inherit radvBuildId;
+  };
   vkd3d = callPackage ./vkd3d.nix { victory-src = src; };
   wineserver = callPackage ./wineserver.nix {
     victory-src = src;
