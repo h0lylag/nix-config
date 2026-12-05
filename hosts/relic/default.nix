@@ -41,16 +41,11 @@ in
       (
         {
           config,
-          lib,
           pkgs,
           ...
         }:
 
         {
-          # Remote builds are opt-in: /etc/nix/machines is written, but `builders`
-          # stays empty. Use `--builders @/etc/nix/machines` to send a build.
-          nix.distributedBuilds = lib.mkForce false;
-
           imports = [
             ./hardware-configuration.nix
             #./services/reddit-monitor.nix
