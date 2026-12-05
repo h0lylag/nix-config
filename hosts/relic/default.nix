@@ -25,6 +25,7 @@ in
       #den.aspects.hexstrike
       den.aspects.llm
       den.aspects.omp
+      den.aspects.distributed-build-client
     ];
 
     homeManager.local.omp.machineNotes = ''
@@ -40,11 +41,16 @@ in
       (
         {
           config,
+          lib,
           pkgs,
           ...
         }:
 
         {
+          # Remote builds are opt-in: /etc/nix/machines is written, but `builders`
+          # stays empty. Use `--builders @/etc/nix/machines` to send a build.
+          nix.distributedBuilds = lib.mkForce false;
+
           imports = [
             ./hardware-configuration.nix
             #./services/reddit-monitor.nix

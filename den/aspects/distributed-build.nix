@@ -19,6 +19,7 @@ let
   # a client regenerates its host key, so update its entry here afterwards:
   #   ssh-keyscan -t ed25519 <host>
   clients = {
+    relic = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFnDfDzTyeVJRdrH9/AL9v1ka6fneiwWjlTolwJ5aiiK";
     backwash = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFQkwI56Mr3mNcrEgfuSTylphTLKuIyMihMH3nHtQyF7";
     midship = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPB9Ij0bdh4B43PUDfB2zCOSVLJogN/IL33JQmoqKB4a";
     turf = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMVC+H+pmLkOwZJQJOzi8utW1t3ejSGdVeuBDn7r6Til";
