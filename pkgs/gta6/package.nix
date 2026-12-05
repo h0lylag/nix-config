@@ -1,6 +1,7 @@
 {
   lib,
   fetchFromGitHub,
+  fetchFromRadicle,
   callPackage,
   writeShellApplication,
   makeDesktopItem,
@@ -43,6 +44,18 @@ let
       };
     };
 
+  larp =
+    name: rev: hash:
+    callPackage ./larp {
+      pname = name;
+      inherit version;
+      src = fetchFromRadicle {
+        seed = "iris.radicle.network";
+        repo = "rad:z2tadPKSM3uTodtWFW6Fxwco7aksS";
+        inherit rev hash;
+      };
+    };
+
   # Each runner is a program taking setup|shaders|warm|play [VAR=value...],
   # with GTA6_STATE (its own folder), GTA6_GAME and GTA6_SAVES (shared by
   # all runners) set. Add one here, under the name gta6 use takes.
@@ -74,6 +87,14 @@ let
     darner =
       darner "darner" "f3840d73d3504c30218debfbc8795b9225447317"
         "sha256-5+et3pe8kTojU+D+VcJcyGAUPODvqidjzFF5d/AOIl0=";
+    # The larp fork of VIctory, hosted on radicle: Linux/RADV/DualSense fixes
+    # merged natively, and it ships its own Linux build and launch scripts,
+    # so this runner only supplies what those scripts ask for. Its in-tree
+    # vkd3d-proton DLLs carry the wave32 + typed-UAV patches for RDNA, so no
+    # patched Mesa and no rebuilt vkd3d here. Pinned to the main branch tip.
+    larp =
+      larp "larp" "9a1a24e0b883bcbb3345d528bcae894c093690ce"
+        "sha256-zH+Wv6/uW5LhvPf0x6QuFV0LCGxKRXDi2fKYPceTHgc=";
   };
   default-runner = "victory-xmem";
 
