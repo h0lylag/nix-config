@@ -93,8 +93,8 @@ let
     # vkd3d-proton DLLs carry the wave32 + typed-UAV patches for RDNA, so no
     # patched Mesa and no rebuilt vkd3d here. Pinned to the main branch tip.
     larp =
-      larp "larp" "98946359d5e39cd09d8908ddaf260bc4510f3d24"
-        "sha256-bg4gQSwLprA/KE8wQiBtTZxrCZQKrW5yDI1k8Nf880A=";
+      larp "larp" "0eb8c817e79d4029d0328bc4a335b473273b6246"
+        "sha256-TJ47x4nJHELPn+FWgNLBrNAqvMw3yrU+yp4S+mq9h5Q=";
   };
   default-runner = "victory-xmem";
 
