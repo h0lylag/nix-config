@@ -3,6 +3,7 @@
   stdenv,
   stdenvNoCC,
   fetchurl,
+  fetchpatch,
   applyPatches,
   callPackage,
   writeShellApplication,
@@ -38,17 +39,77 @@ let
   wine = wineWow64Packages.unstableFull;
   title-id = "7952987A";
 
+  # Villain-GH/victory-mods, commit a2b16b0: that repo's three larp patches,
+  # applied in upstream's order. 0001 (heap) is on by itself; 0002 first person
+  # and 0003 speedometer are switch-gated in the patches, but the play case turns
+  # them on by default (see the GTA6_FP / GTA6_SPEEDO handoff there).
+
+  # AMD view heap: larp's replacement shaders (target/shader-replace, which this
+  # runner links next to larp.exe) have the portable 1,000,000-view heap's slots
+  # built in, but upstream picks the larger uncapped heap when the card fits it.
+  # On RDNA3 those fixed slots then hold other views, so lighting and the
+  # ray-traced shadows read garbage and the world comes out black -- relic's
+  # exact card. The patch forces the portable heap; LARP_VIEW_HEAP=uncapped opts
+  # back out. Remove when upstream larp couples the replacement shaders to the
+  # heap it actually allocates.
+  view-heap-amd = fetchpatch {
+    url = "https://github.com/Villain-GH/victory-mods/raw/a2b16b0c02ae83bead57c4a6d3b180eac19e84e2/larp/0001-AMD-always-create-the-portable-1-000-000-view-heap-L.patch";
+    hash = "sha256-eipyu15igSkAYEcnBz92KmlFchYjDtLxkUUIfYSQN5g=";
+  };
+
+  # First person (View's fourth step, hooked through the title's own toggle,
+  # like the VIctory first-person patch). A runtime patch, off unless
+  # LARP_FIRST_PERSON=1 reaches larp.exe -- see the GTA6_FP handoff on runner-src
+  # and the play case. A larp bump that moves apps/larp/src/run.rs or
+  # crates/larp-loader/src/lib.rs fails applyPatches on purpose.
+  first-person-mod = fetchpatch {
+    url = "https://github.com/Villain-GH/victory-mods/raw/a2b16b0c02ae83bead57c4a6d3b180eac19e84e2/larp/0002-First-person-as-View-s-fourth-step-LARP_FIRST_PERSON.patch";
+    hash = "sha256-gzMlfD195Vlo56brrn3nv894mBTcMIQ67l/oKU3gAPU=";
+  };
+
+  # Speedometer: a transparent round dial (needle, speed, fuel/battery, NOS)
+  # drawn over the game. Off unless LARP_SPEEDOMETER=1|mph|kmh reaches larp.exe
+  # -- see the GTA6_SPEEDO handoff below and the play case. All in larp-gpu: a
+  # larp bump that moves crates/larp-gpu/src/{overlay,planes,lib}.rs fails
+  # applyPatches on purpose.
+  speedometer-mod = fetchpatch {
+    url = "https://github.com/Villain-GH/victory-mods/raw/a2b16b0c02ae83bead57c4a6d3b180eac19e84e2/larp/0003-Speedometer-transparent-round-dial-with-RPM-NOS-and-.patch";
+    hash = "sha256-TsxXppRF76C7FgePbDXf85Wz5A03K2homwhMIOn4h2k=";
+  };
+
   # The copy the launcher installs: its scripts start with #!/bin/bash.
   # compgen is not in nixpkgs' bash, which launch-linux.sh uses to spot
   # Steam's Fossilize variables; env+grep asks the same question.
+  # launch-linux.sh scrubs every inherited LARP_* var and re-exports only its
+  # allowlist, which knows neither LARP_FIRST_PERSON nor LARP_SPEEDOMETER, so the
+  # switches set by `gta6 play LARP_FIRST_PERSON=1 LARP_SPEEDOMETER=mph` would
+  # never reach larp.exe. Re-arm them in the launcher from GTA6_FP / GTA6_SPEEDO
+  # -- bare names the scrub leaves alone, which the play case parks them in.
+  # Anchored on the LARP_FRAME_RATE export (the last allowlist re-export): a bump
+  # that moves that line fails here, by design.
   runner-src = applyPatches {
     name = "${pname}-${version}";
     inherit src;
+    patches = [
+      view-heap-amd
+      first-person-mod
+      speedometer-mod
+    ];
     postPatch = ''
       patchShebangs .
       substituteInPlace launch-linux.sh \
         --replace-fail '|| compgen -v STEAM_FOSSILIZE_ >/dev/null; then' \
           '|| env | grep -q "^STEAM_FOSSILIZE_"; then'
+      substituteInPlace launch-linux.sh \
+        --replace-fail \
+          'if [ -n "$OPT_FRAME_RATE" ]; then export LARP_FRAME_RATE="$OPT_FRAME_RATE"; fi' \
+          'if [ -n "$OPT_FRAME_RATE" ]; then export LARP_FRAME_RATE="$OPT_FRAME_RATE"; fi
+      # gta6: the first-person and speedometer mods read LARP_FIRST_PERSON and
+      # LARP_SPEEDOMETER, scrubbed with the other inherited LARP_* vars above.
+      # Park them in GTA6_FP / GTA6_SPEEDO (the runner wrapper) and re-arm here,
+      # so `gta6 play LARP_FIRST_PERSON=1 LARP_SPEEDOMETER=mph` works.
+      if [ -n "''${GTA6_FP:-}" ]; then export LARP_FIRST_PERSON="''${GTA6_FP}"; fi
+      if [ -n "''${GTA6_SPEEDO:-}" ]; then export LARP_SPEEDOMETER="''${GTA6_SPEEDO}"; fi'
     '';
   };
 
@@ -258,6 +319,7 @@ writeShellApplication {
         --exclude /deps --exclude /target --exclude /bin --exclude /local \
         --exclude /cache --exclude /data --exclude /logs --exclude /prefix \
         --exclude /options.ini --exclude /game-dir.txt \
+        --exclude /.gta6-build-tree \
         ${runner-src}/ "$runner/"
       local e name
       for e in ${deps}/*; do
@@ -398,6 +460,17 @@ writeShellApplication {
     case "$cmd" in
       setup)
         sync_runner
+        # rsync copies the store tree with its epoch (1969) mtimes, and target/
+        # survives every sync (--exclude /target), so a re-synced source always
+        # looks older than the last build and cargo no-ops: gta6 setup "finishes
+        # in 0.16s" and build.sh just redeploys the stale larp.exe. Drop target/
+        # when the pinned tree's store path changed (rev or mod bump) so build.sh
+        # recompiles against it; a same-tree setup stays incremental.
+        if [[ "$(cat "$runner/.gta6-build-tree" 2>/dev/null)" != "${runner-src}" ]]; then
+          echo "source tree changed: clearing target/ for a clean build"
+          rm -rf "$runner/target"
+          printf '%s\n' "${runner-src}" > "$runner/.gta6-build-tree"
+        fi
         setup_sdk
         setup_prefix
         link_saves
@@ -455,6 +528,14 @@ writeShellApplication {
         # DualSense regardless of host udev ACLs.
         cpus=$(vcache_cpus)
         export GAME_DIR="$GTA6_GAME"
+        # Both ON by default: first person (1) and the mph dial. Caveat: this dump
+        # binds the title's first-person toggle to no input, so the View cycle
+        # walks you into first person but nothing walks you back out -- the exit is
+        # `gta6 play LARP_FIRST_PERSON=0`. Both switches are parked in bare names
+        # launch-linux.sh does not scrub; the patched launcher re-arms them. Metric
+        # dial with `LARP_SPEEDOMETER=kmh`.
+        export GTA6_FP="''${LARP_FIRST_PERSON:-1}"
+        export GTA6_SPEEDO="''${LARP_SPEEDOMETER:-mph}"
         if [[ -n "$cpus" ]]; then
           exec taskset -c "$cpus" "$runner/launch-linux.sh" "$@"
         fi
