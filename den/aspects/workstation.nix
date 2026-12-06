@@ -111,6 +111,15 @@ in
       # Chrome/Chromium with Wayland backend
       environment.sessionVariables.NIXOS_OZONE_WL = "1";
 
+      # nixpkgs marks radicle-node 1.10.3 insecure (private-repo traffic is
+      # unauthenticated); Boss runs it on purpose, so the workstation hosts
+      # that install it permit that exact version. Remove if the package is
+      # dropped or nixpkgs ships an unflagged release.
+      nixpkgs.config.permittedInsecurePackages = [
+        "radicle-node-1.10.3"
+        "python3.14-python-jose-3.5.0"
+      ];
+
       # Workstation packages
       environment.systemPackages = with pkgs; [
 
