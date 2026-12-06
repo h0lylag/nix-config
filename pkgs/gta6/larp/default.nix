@@ -37,6 +37,10 @@
 
 let
   wine = wineWow64Packages.unstableFull;
+  # The TitleId in the game dump's MicrosoftGame.config: larp reads
+  # Game/TitleId and keeps saves under it (crates/larp-hle/src/runtime.rs,
+  # Title::saves). Hardcoded, because nothing here can discover it before the
+  # game is installed; link_saves fails if the installed dump names another.
   title-id = "7952987A";
 
   # Villain-GH/victory-mods, commit a2b16b0: that repo's three larp patches,
@@ -77,16 +81,18 @@ let
     hash = "sha256-TsxXppRF76C7FgePbDXf85Wz5A03K2homwhMIOn4h2k=";
   };
 
-  # The copy the launcher installs: its scripts start with #!/bin/bash.
-  # compgen is not in nixpkgs' bash, which launch-linux.sh uses to spot
-  # Steam's Fossilize variables; env+grep asks the same question.
-  # launch-linux.sh scrubs every inherited LARP_* var and re-exports only its
-  # allowlist, which knows neither LARP_FIRST_PERSON nor LARP_SPEEDOMETER, so the
-  # switches set by `gta6 play LARP_FIRST_PERSON=1 LARP_SPEEDOMETER=mph` would
-  # never reach larp.exe. Re-arm them in the launcher from GTA6_FP / GTA6_SPEEDO
-  # -- bare names the scrub leaves alone, which the play case parks them in.
-  # Anchored on the LARP_FRAME_RATE export (the last allowlist re-export): a bump
-  # that moves that line fails here, by design.
+  # The copy the launcher installs. launch-linux.sh scrubs every inherited
+  # LARP_* var and re-exports only its allowlist, which knows neither
+  # LARP_FIRST_PERSON nor LARP_SPEEDOMETER, so the switches set by
+  # `gta6 play LARP_FIRST_PERSON=1 LARP_SPEEDOMETER=mph` would never reach
+  # larp.exe. Re-arm them in the launcher from GTA6_FP / GTA6_SPEEDO --
+  # bare names the scrub leaves alone, which the play case parks them in.
+  # Anchored on the LARP_FRAME_RATE re-export: a bump that rewords that line
+  # fails here, by design. (It is not the last re-export -- the allowlist
+  # keeps going with LARP_OWNED_DURABLES, LARP_SHADER_OPT and friends; the
+  # anchor only has to stay one-of-a-kind.)
+  # --fuzz=0: GNU patch otherwise tolerates context drift, and a drifted
+  # third-party hunk is exactly the silent break.
   runner-src = applyPatches {
     name = "${pname}-${version}";
     inherit src;
@@ -95,11 +101,12 @@ let
       first-person-mod
       speedometer-mod
     ];
+    patchFlags = [
+      "-p1"
+      "--fuzz=0"
+    ];
     postPatch = ''
       patchShebangs .
-      substituteInPlace launch-linux.sh \
-        --replace-fail '|| compgen -v STEAM_FOSSILIZE_ >/dev/null; then' \
-          '|| env | grep -q "^STEAM_FOSSILIZE_"; then'
       substituteInPlace launch-linux.sh \
         --replace-fail \
           'if [ -n "$OPT_FRAME_RATE" ]; then export LARP_FRAME_RATE="$OPT_FRAME_RATE"; fi' \
@@ -198,7 +205,7 @@ let
       runHook postInstall
     '';
     meta.license = with lib.licenses; [
-      bsd3
+      lgpl21Plus
       zlib
     ]; # wine, dxvk
   };
@@ -251,13 +258,22 @@ let
     installPhase = ''
       runHook preInstall
       # Pin guards: a runner bump that moves the DXC pin or the vkd3d build
-      # its in-tree DLLs came from fails the build on purpose.
+      # its in-tree DLLs came from fails the build on purpose. The DLLs
+      # themselves, not README prose: the launcher installs exactly these
+      # two into the prefix, so their bytes are the thing worth pinning
+      # (README-LINUX.md:107 names the vkd3d-proton rev they came from).
       grep -qF -- '71ee050836a94a9086dd8dfae37c7aa82e7bec55743f4601c3c38d6fb648f005' ${src}/build.sh ||
         { echo "larp's build.sh no longer pins that DXC sha256" >&2; exit 1; }
       grep -qF -- 'linux_dxc_2026_11_25.x86_x64.tar.gz' ${src}/build.sh ||
         { echo "larp's build.sh no longer names that DXC asset" >&2; exit 1; }
-      grep -qF -- '71cae091b065' ${src}/README-LINUX.md ||
-        { echo "larp's README-LINUX.md no longer names vkd3d-proton 71cae091b065 (its shipped vkd3d-proton/ DLLs)" >&2; exit 1; }
+      (
+        cd ${src}
+        printf '%s\n' \
+          '492481148cbd85f5c52d5e3e8e67b185752774954d5453f84de59130eb2c8578  vkd3d-proton/d3d12.dll' \
+          '7f991a6ace02baf6c7cdef621d6567564daca54eec8f9c713cfe1bd771014b8c  vkd3d-proton/d3d12core.dll' |
+          sha256sum --strict -c -
+      ) ||
+        { echo "larp's shipped vkd3d-proton DLLs are no longer the ones this guard names: recheck the rev and rehash" >&2; exit 1; }
       mkdir -p $out
       ln -s ${dxc-dir} $out/dxc
       cp ${d3dcompiler} $out/d3dcompiler_47.dll
@@ -308,11 +324,11 @@ writeShellApplication {
     export PROTON=${proton}
 
     # Copy the pinned tree in, keeping its build state and what it and the
-    # launcher write into it. cache/ data/ logs/ prefix/ and bin/ are the
-    # launcher's and larp's (larp's own .larp-root policy: those must not be
-    # picked up by git, and rsync would delete them every sync); local/ holds
-    # the trainer (see the trainer case); options.ini is the user's tuning,
-    # game-dir.txt upstream's own.
+    # launcher write into it. The launcher's .larp-root policy self-ignores
+    # cache/, data/, logs/ and prefix/ (launch-linux.sh:527); bin/ (the
+    # --deploy dir) and local/ (the trainer, see its case) are ours, added
+    # for the same reason: rsync --delete would wipe them every sync.
+    # options.ini is the user's tuning, game-dir.txt upstream's own.
     sync_runner() {
       mkdir -p "$runner/deps"
       rsync -a --delete --chmod=u+w,go-w \
@@ -347,9 +363,20 @@ writeShellApplication {
 
     # larp keeps what the title saves under the data dir the launcher gives
     # it: <LARP_DATA_DIR>/<TitleId>/saves (crates/larp-hle/src/runtime.rs,
-    # Title::saves). Link that to the saves every runner shares.
+    # Title::saves). Link that to the saves every runner shares. A dump with
+    # a different TitleId writes saves under a dir this link never reaches,
+    # so check the hardcoded title-id against the dump's own config.
     link_saves() {
-      local saves="$runner/data/${title-id}/saves"
+      local saves="$runner/data/${title-id}/saves" cfg id
+      cfg="$GTA6_GAME/MicrosoftGame.config"
+      if [[ -f "$cfg" ]]; then
+        id=$(sed -n 's:.*<TitleId>\(.*\)</TitleId>.*:\1:p' "$cfg" | head -1 | tr -dc '[:alnum:]')
+        if [[ -n "$id" && "''${id,,}" != "${lib.toLower title-id}" ]]; then
+          printf '%s names TitleId %s, this runner links saves for %s: update title-id\n' \
+            "$cfg" "$id" "${title-id}" >&2
+          exit 1
+        fi
+      fi
       mkdir -p "''${saves%/*}"
       if [[ -d "$saves" && ! -L "$saves" ]]; then
         if [[ -n "$(ls -A "$GTA6_SAVES")" ]]; then
@@ -447,7 +474,7 @@ writeShellApplication {
     # launch-linux.sh (win_path).
     win_path() { printf 'Z:%s' "''${1//\//\\}"; }
 
-    cmd="$1"
+    cmd="''${1:-}"
     shift
     # VAR=value pairs go to the environment: launch-linux.sh reads its
     # switches (VKD3D_FORCE_WAVE32, SPEAKER, DUALSENSE_RUMBLE, ...) from
@@ -505,9 +532,9 @@ writeShellApplication {
         ;;
       warm)
         # larp has no warm pass of its own: pipeline blobs land in
-        # cache/*/pipelines during play, and early pipelines are already
-        # shipped in the tree. Nothing to prebuild; keep the step a no-op
-        # so the launcher's sequence still runs.
+        # cache/*/pipelines during play (larp-hle/modules/d3d12x.rs,
+        # pipeline::use_pipeline_cache). Nothing to prebuild; keep the step
+        # a no-op so the launcher's sequence still runs.
         echo "larp builds its pipelines while playing; nothing to warm"
         ;;
       play)
@@ -560,8 +587,10 @@ writeShellApplication {
         # gta6master writes its log, settings and Lua scripts beside the DLL,
         # so it runs from a writable copy, not the store link. local/ is this
         # launcher's (rsync keeps it, like bin/), so it starts out missing.
+        # No --delete: --delete would wipe those user files on every run;
+        # a plain overwrite only refreshes what the pin ships.
         mkdir -p "$runner/local"
-        rsync -a --delete --chmod=u+w,go-w \
+        rsync -a --chmod=u+w,go-w \
           ${gta6master-app}/ "$runner/local/gta6master/"
         # The trainer's menu is a Win32/D3D11 window drawn inside the game
         # process, so that process needs a d3d11 that handshakes with the DXVK
@@ -604,6 +633,10 @@ writeShellApplication {
         # wine joins that session instead of starting a second wineserver on a
         # prefix the game holds. No mount namespace: the game has none either,
         # and the display sockets and the prefix path stay exactly as they are.
+        # Assumes the game really runs that way: launch-linux.sh only wraps it
+        # in unshare -rn when unshare works, and LARP_NO_NETNS=1 skips the
+        # netns. Either way that session is keyed by a different uid/namespace,
+        # this one will not join it, and the CLI reports no game window.
         # the tail arg slice belongs to the inner sh, on purpose
         # shellcheck disable=SC2016
         exec unshare -rn \
