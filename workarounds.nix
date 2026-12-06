@@ -203,5 +203,15 @@ in
       removeWhen = "upstream larp couples its replacement shaders to the heap it actually allocates.";
       ready = null;
     };
+
+    larp-bt-audio = {
+      files = [
+        "pkgs/gta6/patches/larp-bt-audio.patch"
+        "pkgs/gta6/larp/default.nix"
+      ];
+      why = "a Bluetooth DualSense advertises no audio endpoint, so larp's USB-only controller-speaker and actuator path has nothing to play on over BT; our patch feeds both from 0x36 HID reports (Opus for the speaker, 64-sample waveforms for the coils, LARP_SUBWOOFER* switches) written straight to the pad's hidraw node.";
+      removeWhen = "upstream larp grows a Bluetooth audio path of its own; until then, a larp bump that moves its sony_pad, haptics or pad_audio sources fails applyPatches on purpose and the patch must be rebased.";
+      ready = null;
+    };
   };
 }

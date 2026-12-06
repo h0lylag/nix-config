@@ -1,0 +1,941 @@
+diff --git a/Cargo.lock b/Cargo.lock
+index ace7fd2..30381c1 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -289,6 +289,7 @@ dependencies = [
+  "larp-core",
+  "larp-pe",
+  "larp-tracy",
++ "opus-pure",
+  "thiserror",
+  "tracing",
+  "windows",
+diff --git a/crates/larp-loader/Cargo.toml b/crates/larp-loader/Cargo.toml
+index a051e5b..f2b7201 100644
+--- a/crates/larp-loader/Cargo.toml
++++ b/crates/larp-loader/Cargo.toml
+@@ -15,6 +15,7 @@ thiserror.workspace = true
+ tracing.workspace = true
+ larp-tracy.workspace = true
+ blake3.workspace = true
++opus-pure.workspace = true
+ iced-x86.workspace = true
+ windows-sys = { workspace = true, features = [
+     "Wdk_System_Threading",
+diff --git a/crates/larp-loader/src/bt_audio.rs b/crates/larp-loader/src/bt_audio.rs
+new file mode 100644
+index 0000000..f493094
+--- /dev/null
++++ b/crates/larp-loader/src/bt_audio.rs
+@@ -0,0 +1,327 @@
++//! The DualSense's internal speaker and its two actuator coils over Bluetooth.
++//!
++//! A Bluetooth DualSense exposes no audio endpoint, so [`crate::haptics`]'s
++//! WASAPI player has nothing to write to. The controller does take the same
++//! audio, as Opus and as a small signed waveform, inside a 398-byte HID output
++//! report (`0x36`) written straight to its hidraw node: one report per
++//! [`pad_audio::BT_FRAMES`] mixer frames, on the controller's own clock.
++//!
++//! The report is a container of sub-packets: the audio configuration (`0x11`,
++//! whose mask keeps the microphone off so no audio is echoed back into the input
++//! stream), the title's current output state (`0x10`, [`sony_pad`]'s live
++//! trigger-effect, motor, light-bar and routing block - never a fixed one, or
++//! these reports would clear the adaptive triggers ~94 times a second), the
++//! actuator waveform (`0x12`) and the speaker packet (`0x13`). Every report
++//! carries its own sequence number and a CRC over the whole thing, in the same
++//! seeded CRC-32 as the Bluetooth input and motor reports, so [`sony_pad`]'s
++//! writer thread and this pump can number their reports without agreeing on
++//! anything.
++//!
++//! The speaker and the actuator routing themselves are not sent here: the
++//! `0x31` motor report [`sony_pad`] already writes carries them
++//! ([`pad_audio::apply_speaker_routing`]), and `LARP_DUALSENSE_RUMBLE=0`
++//! therefore costs the motor levels here just as it does over USB: the pad
++//! still plays the title's actuator waveform from the `0x12` sub-packet.
++//!
++//! Environment switches (`LARP_*`, falling back to `VICTORY_*`):
++//! - `LARP_SUBWOOFER=0`: stop also playing a low-passed copy of the
++//!   controller-speaker audio on the actuator coils, which are the only thing
++//!   on the pad that can move air at bass frequencies. On by default; the
++//!   coils add their own noise at bass, so that is the switch to reach for if
++//!   it colors the title's own actuator waveform too much.
++//! - `LARP_SUBWOOFER_GAIN`: that copy's linear gain (default 2.6).
++//! - `LARP_SUBWOOFER_CUTOFF`: its low-pass corner in Hz (default 200, clamped
++//!   to 20-2000).
++
++use std::time::{Duration, Instant};
++
++use opus_pure::{Application, OpusEncoder, RateControl, Signal};
++use windows_sys::Win32::Foundation::CloseHandle;
++
++use crate::pad_audio::{self, ActuatorFrames, BT_ACTUATORS, BT_FRAMES, BT_OPUS_FRAMES};
++use crate::{haptics, sony_pad};
++
++/// Bytes of one audio report, CRC included.
++const REPORT: usize = 398;
++/// Where each sub-packet starts.
++const SUB_CONFIG: usize = 2;
++const SUB_STATE: usize = 11;
++const SUB_ACTUATOR: usize = 76;
++const SUB_SPEAKER: usize = 142;
++/// Bytes of the speaker's Opus packet: 160 kbps at 10 ms, and the constant
++/// rate is what makes it constant.
++const SPEAKER_BYTES: usize = 200;
++/// Size of the state sub-packet: the 47 bytes [`sony_pad`] builds for its own
++/// reports, then zero to the length the container expects.
++const STATE_BYTES: usize = 63;
++/// One report per 512 samples at the title's 48 kHz.
++const BLOCK: Duration = Duration::from_nanos(BT_FRAMES as u64 * 1_000_000_000 / 48_000);
++/// How the audio session is ramped in, so opening it does not click.
++const FADE: usize = 1920;
++
++fn env_number(suffix: &str, default: f64) -> f64 {
++    sony_pad::env_var(suffix)
++        .and_then(|v| v.trim().parse::<f64>().ok())
++        .filter(|v| v.is_finite())
++        .unwrap_or(default)
++}
++
++/// Whether the controller-speaker audio also drives the actuator coils.
++/// On unless `LARP_SUBWOOFER=0`.
++fn subwoofer() -> bool {
++    sony_pad::env_var("SUBWOOFER").is_none_or(|v| v.trim() != "0")
++}
++
++struct Counters {
++    seq: u8,
++    counter: u8,
++}
++
++/// Assembles one audio report from the encoded speaker packet, the actuator
++/// samples and the title's live state block, and advances the two counters it
++/// carries.
++fn build_report(
++    counters: &mut Counters,
++    speaker: &[u8],
++    actuator: &[u8; BT_ACTUATORS],
++    state: &[u8; 47],
++) -> [u8; REPORT] {
++    let mut r = [0u8; REPORT];
++    r[0] = 0x36;
++    r[1] = (counters.seq & 0x0F) << 4;
++
++    r[SUB_CONFIG] = 0x11 | 0x80;
++    r[SUB_CONFIG + 1] = 7;
++    // Bit 0 of the mask is the microphone: with it the controller answers with
++    // its own Opus stream inside the input reports, which the gamepad reader
++    // then reads as a stick deflection. Keep it clear.
++    r[SUB_CONFIG + 2] = 0xFE;
++    for byte in &mut r[5..10] {
++        *byte = 64;
++    }
++    r[10] = counters.counter;
++
++    r[SUB_STATE] = 0x10 | 0x80;
++    r[SUB_STATE + 1] = STATE_BYTES as u8;
++    r[SUB_STATE + 2..SUB_STATE + 2 + state.len()].copy_from_slice(state);
++
++    r[SUB_ACTUATOR] = 0x12 | 0x80;
++    r[SUB_ACTUATOR + 1] = BT_ACTUATORS as u8;
++    r[SUB_ACTUATOR + 2..SUB_ACTUATOR + 2 + BT_ACTUATORS].copy_from_slice(actuator);
++
++    r[SUB_SPEAKER] = 0x13 | 0x80;
++    r[SUB_SPEAKER + 1] = SPEAKER_BYTES as u8;
++    r[SUB_SPEAKER + 2..SUB_SPEAKER + 2 + speaker.len()].copy_from_slice(speaker);
++
++    let crc = sony_pad::crc32_bt(&r[..REPORT - 4]);
++    r[REPORT - 4..].copy_from_slice(&crc.to_le_bytes());
++
++    counters.seq = (counters.seq + 1) & 0x0F;
++    counters.counter = counters.counter.wrapping_add(1);
++    r
++}
++
++/// Plays the title's controller-speaker and actuator streams on the pad, until
++/// the pad goes away, the title stops, or a stream write fails.
++pub(crate) fn run() {
++    let Some(path) = sony_pad::bt_audio_path() else {
++        std::thread::sleep(Duration::from_secs(3));
++        return;
++    };
++    let handle = match sony_pad::open_hidraw(&path, true) {
++        Some(h) => h,
++        None => {
++            tracing::warn!(
++                path,
++                error = %std::io::Error::last_os_error(),
++                "bt-audio: could not open the pad for its audio reports"
++            );
++            std::thread::sleep(Duration::from_secs(3));
++            return;
++        }
++    };
++    let generation = sony_pad::pad_generation();
++
++    let mut enc = match OpusEncoder::new(48_000, 2, Application::Audio) {
++        Ok(e) => e,
++        Err(e) => {
++            tracing::warn!(error = ?e, "bt-audio: no Opus encoder; the pad speaker stays silent");
++            // SAFETY: the handle this function opened.
++            unsafe { CloseHandle(handle) };
++            return;
++        }
++    };
++    enc.bitrate_bps = (SPEAKER_BYTES * 8 * 100) as i32;
++    enc.rate_control = RateControl::Cbr;
++    enc.signal_type = Some(Signal::Music);
++
++    let sub = subwoofer();
++    let mut actuator = ActuatorFrames::new(
++        if sub {
++            env_number("SUBWOOFER_CUTOFF", 200.0)
++        } else {
++            0.0
++        },
++        env_number("SUBWOOFER_GAIN", 2.6) as f32,
++        64,
++    );
++
++    let mut haptics_buf = vec![[0.0f32; 2]; BT_FRAMES];
++    let mut speaker_buf = vec![[0.0f32; 2]; BT_FRAMES];
++    let mut scratch = vec![[0.0f32; 2]; BT_FRAMES];
++    let mut mixed = vec![0.0f32; BT_FRAMES * 4];
++    let mut mono = [0.0f32; BT_OPUS_FRAMES];
++    let mut frames = [0.0f32; BT_OPUS_FRAMES * 2];
++    let mut opus = [0u8; SPEAKER_BYTES];
++
++    sony_pad::set_haptics_active(true);
++    let speaker_on = haptics::speaker_played();
++    // The routing may have to go out again before the pad takes the audio.
++    sony_pad::refresh_output();
++    let mut refreshed = Instant::now();
++    tracing::info!(
++        path,
++        subwoofer = sub,
++        speaker = speaker_on,
++        "bt-audio: playing the pad's speaker and actuators over its HID reports"
++    );
++
++    let mut counters = Counters { seq: 0, counter: 0 };
++    let mut faded = 0usize;
++    let mut blocks = 0usize;
++    let started = Instant::now();
++    let mut failed = false;
++
++    while !sony_pad::is_stopping() && sony_pad::pad_generation() == generation {
++        if speaker_on && refreshed.elapsed() >= haptics::SPEAKER_REFRESH {
++            sony_pad::refresh_output();
++            refreshed = Instant::now();
++        }
++        haptics_buf.fill([0.0; 2]);
++        speaker_buf.fill([0.0; 2]);
++        let (got_h, got_s) =
++            haptics::drain(BT_FRAMES, &mut haptics_buf, &mut speaker_buf, &mut scratch)
++                .unwrap_or((0, 0));
++        pad_audio::interleave(
++            &haptics_buf[..got_h],
++            &speaker_buf[..got_s],
++            haptics::haptics_gain(),
++            haptics::speaker_gain(),
++            4,
++            &mut mixed,
++        );
++        pad_audio::bt_speaker_frames(&mixed, &mut mono);
++        if faded < FADE {
++            for (i, f) in mono.iter_mut().enumerate() {
++                let gain = (faded + i) as f32 / FADE as f32;
++                if gain < 1.0 {
++                    *f *= gain;
++                }
++            }
++            faded += BT_OPUS_FRAMES;
++        }
++        // The controller wants a stereo stream; its speaker is mono, so both of
++        // its channels get the same samples.
++        for (i, &v) in mono.iter().enumerate() {
++            frames[i * 2] = v;
++            frames[i * 2 + 1] = v;
++        }
++
++        let mut actuator_frame = [0u8; BT_ACTUATORS];
++        actuator.frame(&mixed, &mut actuator_frame);
++        // The same state the writer thread would send, so these reports cannot
++        // overwrite the title's trigger effects, motors or light bar.
++        let state = sony_pad::dualsense_state_block();
++
++        let written = match enc.encode(&frames, BT_OPUS_FRAMES, &mut opus) {
++            Ok(n) if n == SPEAKER_BYTES => {
++                let report = build_report(&mut counters, &opus[..n], &actuator_frame, &state);
++                sony_pad::write_all(handle, &report)
++            }
++            Ok(n) => {
++                tracing::warn!(
++                    bytes = n,
++                    "bt-audio: the encoder did not fill the packet; the pad gets silence"
++                );
++                let report =
++                    build_report(&mut counters, &[0u8; SPEAKER_BYTES], &actuator_frame, &state);
++                sony_pad::write_all(handle, &report)
++            }
++            Err(e) => {
++                tracing::warn!(error = ?e, "bt-audio: Opus encode failed; the pad gets silence");
++                let report =
++                    build_report(&mut counters, &[0u8; SPEAKER_BYTES], &actuator_frame, &state);
++                sony_pad::write_all(handle, &report)
++            }
++        };
++        if !written {
++            failed = true;
++            break;
++        }
++
++        blocks += 1;
++        let deadline = started + Duration::from_nanos(blocks as u64 * BLOCK.as_nanos() as u64);
++        let now = Instant::now();
++        if deadline > now {
++            std::thread::sleep(deadline - now);
++        }
++    }
++
++    sony_pad::set_haptics_active(false);
++    // SAFETY: the handle this function opened.
++    unsafe { CloseHandle(handle) };
++    tracing::info!(
++        blocks,
++        seconds = format_args!("{:.1}", started.elapsed().as_secs_f64()),
++        failed,
++        "bt-audio: stopped playing the pad's speaker and actuators"
++    );
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    /// The pump carries the title's live state, not a fixed block: an effect the
++    /// writer sent once is erased within one report if this report claims the
++    /// L2/R2 slots are valid with nothing in them.
++    #[test]
++    fn report_carries_the_state_it_is_given() {
++        let mut state = [0u8; 47];
++        state[0] = 0x0C;
++        state[10] = 0x25;
++        state[21] = 0x05;
++        state[44] = 0x11;
++        let mut counters = Counters { seq: 3, counter: 7 };
++        let r = build_report(
++            &mut counters,
++            &[0xAB; SPEAKER_BYTES],
++            &[0x7F; BT_ACTUATORS],
++            &state,
++        );
++        assert_eq!(r[SUB_STATE], 0x10 | 0x80);
++        assert_eq!(r[SUB_STATE + 1], STATE_BYTES as u8);
++        assert_eq!(&r[SUB_STATE + 2..SUB_STATE + 49], &state[..]);
++        assert_eq!(&r[SUB_STATE + 49..SUB_STATE + 65], &[0u8; 16]);
++        assert_eq!(r[SUB_ACTUATOR + 2], 0x7F);
++        assert_eq!(r[SUB_SPEAKER + 2], 0xAB);
++        let crc = sony_pad::crc32_bt(&r[..REPORT - 4]);
++        assert_eq!(&r[REPORT - 4..], &crc.to_le_bytes());
++        assert_eq!((r[1] >> 4), 3);
++    }
++
++    /// An all-zero state declares no effects: the valid bits come from the state,
++    /// never from the container.
++    #[test]
++    fn empty_state_declares_no_effects() {
++        let mut counters = Counters { seq: 0, counter: 0 };
++        let r = build_report(
++            &mut counters,
++            &[0u8; SPEAKER_BYTES],
++            &[0u8; BT_ACTUATORS],
++            &[0u8; 47],
++        );
++        assert_eq!(r[SUB_STATE + 2] & 0x0C, 0);
++        assert_eq!(&r[SUB_STATE + 12..SUB_STATE + 47], &[0u8; 35]);
++    }
++}
+diff --git a/crates/larp-loader/src/haptics.rs b/crates/larp-loader/src/haptics.rs
+index 681be40..95cf889 100644
+--- a/crates/larp-loader/src/haptics.rs
++++ b/crates/larp-loader/src/haptics.rs
+@@ -47,6 +47,7 @@
+ 
+ use std::sync::Mutex;
+ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
++use std::time::Duration;
+ 
+ use crate::pad_audio::{self, FRAME, Ring};
+ use crate::sony_pad::{self, PadKind};
+@@ -92,6 +93,10 @@ const PAD_HASH: u32 = 0x4a0c_ad48;
+ const RATE: u32 = 48_000;
+ const RING: usize = 4096;
+ const BACKLOG: usize = 2048;
++/// How often the speaker routing is sent again while it plays (the audio
++/// stack and other pad reports can reset the controller's routing). The USB
++/// player and [`crate::bt_audio`] share it.
++pub(crate) const SPEAKER_REFRESH: Duration = Duration::from_secs(10);
+ const DEFAULT_HAPTICS_GAIN_DB: f32 = 8.0;
+ const DEFAULT_SPEAKER_GAIN_DB: f32 = 10.0;
+ /// Groups the speaker can take at once: `Pad`, `ScannerPos`, `ScannerFE`.
+@@ -130,6 +135,38 @@ struct Rings {
+ 
+ static RINGS: Mutex<Option<Rings>> = Mutex::new(None);
+ 
++/// Drains up to `want` frames of the title's actuator stream into `out_h` and of
++/// its controller-speaker stream into `out_s` (summing the captured groups;
++/// `scratch` is a buffer of `want` frames the caller keeps), and says how many of
++/// each it had. `None` when the mixer has not been hooked (or is gone), which is
++/// how a player loop knows to stop.
++pub(crate) fn drain(
++    want: usize,
++    out_h: &mut [[f32; 2]],
++    out_s: &mut [[f32; 2]],
++    scratch: &mut [[f32; 2]],
++) -> Option<(usize, usize)> {
++    let mut guard = RINGS.lock().unwrap_or_else(|e| e.into_inner());
++    let rings = guard.as_mut()?;
++    rings.haptics.trim(BACKLOG);
++    let got_h = rings.haptics.pop_into(&mut out_h[..want]);
++    out_s[..want].fill([0.0; 2]);
++    let mut got_s = 0;
++    for (group, ring) in &mut rings.speaker {
++        if *group == 0 {
++            continue;
++        }
++        ring.trim(BACKLOG);
++        let n = ring.pop_into(&mut scratch[..want]);
++        got_s = got_s.max(n);
++        for (dst, src) in out_s[..n].iter_mut().zip(&scratch[..n]) {
++            dst[0] += src[0];
++            dst[1] += src[1];
++        }
++    }
++    Some((got_h, got_s))
++}
++
+ #[derive(Clone, Copy)]
+ enum Target {
+     Haptics,
+@@ -502,16 +539,17 @@ pub unsafe fn install(hash_known: bool, base: usize, size: usize) {
+         FlushInstructionCache(GetCurrentProcess(), at as *const _, patch.len());
+ 
+         // The speaker path rides on the output-step hook just placed. Only a
+-        // DualSense on USB can play it: with no pad (or a DualShock 4, or a
+-        // Bluetooth pad) leaving route 6 on `Pad` would take the phone, GPS
+-        // and radio sounds off the TV with nowhere to go.
++        // DualSense can play it: with no pad (or a DualShock 4) leaving route 6
++        // on `Pad` would take the phone, GPS and radio sounds off the TV with
++        // nowhere to go. Over USB that means its audio endpoint, over Bluetooth
++        // the audio reports written straight to its hidraw node.
+         let setting = sony_pad::env_var("SPEAKER");
+         let requested = setting.as_deref().is_none_or(|v| v.trim() != "0");
+         let forced = setting.as_deref().is_some_and(|v| v.trim() == "1");
+-        let possible = forced || sony_pad::dualsense_usb_present();
++        let possible = forced || sony_pad::dualsense_audio_present();
+         if requested && !possible {
+             tracing::info!(
+-                "haptics: no DualSense on USB; controller-speaker sounds stay on the TV"
++                "haptics: no DualSense on USB or Bluetooth; controller-speaker sounds stay on the TV"
+             );
+         }
+         let speaker = requested && possible && install_speaker(base, size);
+@@ -536,11 +574,26 @@ pub unsafe fn install(hash_known: bool, base: usize, size: usize) {
+             speaker,
+             speaker_gain_db = format_args!("{:.1}", 20.0 * speaker_gain.log10()),
+             speaker_scanner = SCANNER_ON.load(Ordering::Relaxed),
+-            "haptics: hooked PadHaptics mixer for DualSense 4-ch USB audio actuators and speaker"
++            "haptics: hooked PadHaptics mixer for DualSense audio actuators and speaker"
+         );
+     }
+ }
+ 
++/// The linear gain the title's actuator stream is played at.
++pub(crate) fn haptics_gain() -> f32 {
++    f32::from_bits(GAIN.load(Ordering::Relaxed))
++}
++
++/// The linear gain the controller-speaker stream is played at.
++pub(crate) fn speaker_gain() -> f32 {
++    f32::from_bits(SPEAKER_GAIN.load(Ordering::Relaxed))
++}
++
++/// Whether the controller-speaker route is installed on the title's mixer.
++pub(crate) fn speaker_played() -> bool {
++    SPEAKER_ON.load(Ordering::Relaxed)
++}
++
+ /// Sets the gain of the controller-speaker sounds on the pad's speaker, in dB
+ /// on top of the title's mix (`None`: the default). The next mixed frame
+ /// plays with it, so the settings menu changes it while the title runs.
+@@ -556,7 +609,7 @@ pub fn speaker_status() -> String {
+     if SPEAKER_ON.load(Ordering::Relaxed) {
+         String::new()
+     } else {
+-        "the controller's speaker is not played on: it needs a DualSense on USB, and LARP_SPEAKER=0 turns it off".to_owned()
++        "the controller's speaker is not played on: it needs a DualSense on USB or Bluetooth, and LARP_SPEAKER=0 turns it off".to_owned()
+     }
+ }
+ 
+@@ -675,7 +728,8 @@ mod player {
+     use windows::core::GUID;
+ 
+     use super::{
+-        BACKLOG, GAIN, PadKind, RATE, RINGS, SPEAKER_GAIN, SPEAKER_ON, pad_audio, sony_pad,
++        GAIN, PadKind, RATE, RINGS, SPEAKER_GAIN, SPEAKER_ON, SPEAKER_REFRESH, drain, pad_audio,
++        sony_pad,
+     };
+ 
+     const FRIENDLY_NAME: PROPERTYKEY = PROPERTYKEY {
+@@ -687,9 +741,6 @@ mod player {
+     const FLOAT_TAG: u16 = 3;
+     const EXTENSIBLE_TAG: u16 = 0xfffe;
+     const FLOAT_SUBTYPE: GUID = GUID::from_u128(0x00000003_0000_0010_8000_00aa00389b71);
+-    /// How often the speaker routing is sent again while the stream plays (the
+-    /// audio stack can reset the controller's routing).
+-    const SPEAKER_REFRESH: Duration = Duration::from_secs(10);
+ 
+     pub fn run() {
+         // SAFETY: COM initialization for this thread.
+@@ -704,6 +755,18 @@ mod player {
+                 std::thread::sleep(Duration::from_secs(3));
+                 continue;
+             }
++            // A Bluetooth DualSense has no audio endpoint: its speaker and
++            // actuators are fed HID reports of their own, on this same thread.
++            if sony_pad::bt_audio_path().is_some() {
++                announced = false;
++                crate::bt_audio::run();
++                clear_rings();
++                // The pump returns early on a write failure or a pad swap.
++                // Without a pause here this loop rescans hidraw as fast as it
++                // can and floods the log.
++                std::thread::sleep(Duration::from_secs(1));
++                continue;
++            }
+             // SAFETY: COM calls on this initialized thread.
+             match unsafe { find() } {
+                 Ok(Some((device, name))) => {
+@@ -839,26 +902,10 @@ mod player {
+                     continue;
+                 }
+                 let want = (target - pad) as usize;
+-                let (got_h, got_s) = {
+-                    let mut guard = RINGS.lock().unwrap_or_else(|e| e.into_inner());
+-                    let Some(rings) = guard.as_mut() else { break };
+-                    rings.haptics.trim(BACKLOG);
+-                    let got_h = rings.haptics.pop_into(&mut haptics[..want]);
+-                    speaker_mix[..want].fill([0.0; 2]);
+-                    let mut got_s = 0;
+-                    for (group, ring) in &mut rings.speaker {
+-                        if *group == 0 {
+-                            continue;
+-                        }
+-                        ring.trim(BACKLOG);
+-                        let n = ring.pop_into(&mut part[..want]);
+-                        got_s = got_s.max(n);
+-                        for (dst, src) in speaker_mix[..n].iter_mut().zip(&part[..n]) {
+-                            dst[0] += src[0];
+-                            dst[1] += src[1];
+-                        }
+-                    }
+-                    (got_h, got_s)
++                let Some((got_h, got_s)) =
++                    drain(want, &mut haptics[..want], &mut speaker_mix[..want], &mut part[..want])
++                else {
++                    break;
+                 };
+                 // Nothing to play: let the endpoint run dry (it plays silence)
+                 // rather than add latency ahead of the next sound.
+diff --git a/crates/larp-loader/src/lib.rs b/crates/larp-loader/src/lib.rs
+index 82dbe2c..6085ece 100644
+--- a/crates/larp-loader/src/lib.rs
++++ b/crates/larp-loader/src/lib.rs
+@@ -21,6 +21,7 @@
+ //!    point on a thread with the stack size the image asks for; from then
+ //!    on, pass every thread start and end on to the attached images.
+ 
++mod bt_audio;
+ pub mod callhook;
+ mod console_insn;
+ mod crash;
+diff --git a/crates/larp-loader/src/pad_audio.rs b/crates/larp-loader/src/pad_audio.rs
+index 8be9649..281c515 100644
+--- a/crates/larp-loader/src/pad_audio.rs
++++ b/crates/larp-loader/src/pad_audio.rs
+@@ -114,6 +114,134 @@ pub(crate) fn to_i16(sample: f32) -> i16 {
+     (sample.clamp(-1.0, 1.0) * 32767.0) as i16
+ }
+ 
++/// Mixer frames in one Bluetooth audio report, at the title's 48 kHz.
++pub(crate) const BT_FRAMES: usize = 512;
++
++/// Frames of the Opus packet the controller's speaker takes, resampled from
++/// [`BT_FRAMES`] (its own clock runs 48000/512 reports a second).
++pub(crate) const BT_OPUS_FRAMES: usize = 480;
++
++/// Signed samples in the controller's actuator sub-packet: 64 at 6 kHz, so one
++/// every [`BT_FRAMES`]/64 = 8 mixer frames.
++pub(crate) const BT_ACTUATORS: usize = 64;
++
++/// The decimation from mixer frames to actuator samples.
++const BT_ACTUATOR_STEP: usize = BT_FRAMES / BT_ACTUATORS;
++
++/// The speaker channel of `mixed` (an interleaved buffer of 4 channels in
++/// [`interleave`]'s layout, `frames` frames) as the mono samples of one Opus
++/// frame, resampled linearly from [`BT_FRAMES`] to [`BT_OPUS_FRAMES`].
++pub(crate) fn bt_speaker_frames(mixed: &[f32], out: &mut [f32]) {
++    let step = (BT_FRAMES - 1) as f64 / (BT_OPUS_FRAMES - 1) as f64;
++    for (i, o) in out.iter_mut().enumerate() {
++        let src = i as f64 * step;
++        let a = src as usize;
++        let b = (a + 1).min(BT_FRAMES - 1);
++        let f = (src - a as f64) as f32;
++        *o = mixed[a * 4] + (mixed[b * 4] - mixed[a * 4]) * f;
++    }
++}
++
++/// A biquad low pass (RBJ, Q = 1/sqrt(2), a Butterworth corner) at the title's
++/// rate.
++struct LowPass {
++    b0: f32,
++    b1: f32,
++    b2: f32,
++    a1: f32,
++    a2: f32,
++    x1: f32,
++    x2: f32,
++    y1: f32,
++    y2: f32,
++}
++
++impl LowPass {
++    fn new(cutoff: f64) -> LowPass {
++        let w0 = 2.0 * std::f64::consts::PI * cutoff / 48_000.0;
++        let (sin, cos) = (w0.sin(), w0.cos());
++        let alpha = sin / (2.0 * std::f64::consts::FRAC_1_SQRT_2);
++        let a0 = 1.0 + alpha;
++        LowPass {
++            b0: ((1.0 - cos) / 2.0 / a0) as f32,
++            b1: ((1.0 - cos) / a0) as f32,
++            b2: ((1.0 - cos) / 2.0 / a0) as f32,
++            a1: (-2.0 * cos / a0) as f32,
++            a2: ((1.0 - alpha) / a0) as f32,
++            x1: 0.0,
++            x2: 0.0,
++            y1: 0.0,
++            y2: 0.0,
++        }
++    }
++
++    fn run(&mut self, x: f32) -> f32 {
++        let y = self.b0 * x
++            + self.b1 * self.x1
++            + self.b2 * self.x2
++            - self.a1 * self.y1
++            - self.a2 * self.y2;
++        self.x2 = self.x1;
++        self.x1 = x;
++        self.y2 = self.y1;
++        self.y1 = y;
++        y
++    }
++}
++
++/// Builds the controller's 64-sample actuator sub-packet from the mixed frames:
++/// the title's own actuator waveform (channels 3 and 4, downmixed to mono), plus
++/// `bass_gain` times a low-passed copy of the speaker channel when the
++/// subwoofer route is on, then a DC blocker at about 5 Hz and a symmetric cap.
++/// The cap is half of the sample's range: the voice coils are not linear past
++/// it, and the title's own waveform is expected to fill most of it.
++pub(crate) struct ActuatorFrames {
++    low: Option<LowPass>,
++    bass_gain: f32,
++    dc_x1: f32,
++    dc_y1: f32,
++    cap: i32,
++}
++
++impl ActuatorFrames {
++    /// `cutoff` 0 turns the subwoofer route off; another value is clamped to
++    /// the range the biquad survives (its corner approaches Nyquist at
++    /// 24 kHz and the filter turns unstable past it). `cap` is clamped to what
++    /// a signed sample holds.
++    pub(crate) fn new(cutoff: f64, bass_gain: f32, cap: i32) -> Self {
++        Self {
++            low: if cutoff > 0.0 {
++                Some(LowPass::new(cutoff.clamp(20.0, 2_000.0)))
++            } else {
++                None
++            },
++            bass_gain,
++            dc_x1: 0.0,
++            dc_y1: 0.0,
++            cap: cap.clamp(1, 127),
++        }
++    }
++
++    pub(crate) fn frame(&mut self, mixed: &[f32], out: &mut [u8; BT_ACTUATORS]) {
++        for (i, o) in out.iter_mut().enumerate() {
++            let mut sample = 0.0f32;
++            for j in 0..BT_ACTUATOR_STEP {
++                let c = (i * BT_ACTUATOR_STEP + j) * 4;
++                let actuator = (mixed[c + 2] + mixed[c + 3]) * 0.5;
++                match &mut self.low {
++                    Some(lp) => sample = actuator + lp.run(mixed[c]) * self.bass_gain,
++                    None => sample = actuator,
++                }
++            }
++            let dc = sample - self.dc_x1 + 0.995 * self.dc_y1;
++            self.dc_x1 = sample;
++            self.dc_y1 = dc;
++            let v = (dc.clamp(-1.0, 1.0) * self.cap as f32).round() as i32;
++            *o = v.clamp(-self.cap, self.cap) as u8;
++        }
++    }
++}
++
+ /// DualSense output report fields for the internal speaker, in the 47-byte
+ /// common part of the report (the same fields Linux's hid-playstation driver
+ /// sets when no headphones are plugged in): `valid_flag0` (0), `valid_flag1`
+@@ -319,6 +447,85 @@ mod tests {
+         assert_eq!(to_i16(0.0), 0);
+     }
+ 
++    /// `BT_FRAMES` frames of `channels` channels, each channel `f(index)`.
++    fn mixed(channels: usize, f: &dyn Fn(usize, usize) -> f32) -> Vec<f32> {
++        (0..BT_FRAMES)
++            .flat_map(|i| (0..channels).map(move |c| f(i, c)))
++            .collect()
++    }
++
++    #[test]
++    fn bt_speaker_frames_resample_the_speaker_channel() {
++        // Channel 1 and 2 hold the frame index: the resampled ramp is linear.
++        let m = mixed(4, &|i, c| if c == 0 || c == 1 { i as f32 } else { 99.0 });
++        let mut out = [0.0f32; BT_OPUS_FRAMES];
++        bt_speaker_frames(&m, &mut out);
++        assert_eq!(out[0], 0.0);
++        assert_eq!(out[BT_OPUS_FRAMES - 1], (BT_FRAMES - 1) as f32);
++        for (i, &v) in out.iter().enumerate() {
++            let want = i as f64 * (BT_FRAMES - 1) as f64 / (BT_OPUS_FRAMES - 1) as f64;
++            assert!((v as f64 - want).abs() < 1.0, "frame {i}: {v} != {want}");
++        }
++    }
++
++    #[test]
++    fn actuator_frames_downmix_and_cap() {
++        let mut out = [0u8; BT_ACTUATORS];
++        // A constant actuator wave is DC: the blocker leaves silence.
++        let m = mixed(4, &|_, c| if c == 2 || c == 3 { 0.5 } else { 0.0 });
++        let mut p = ActuatorFrames::new(0.0, 0.0, 64);
++        // The blocker's pole is about 5 Hz at the 6 kHz sample rate, so it
++        // takes a few frames to settle.
++        for _ in 0..20 {
++            p.frame(&m, &mut out);
++        }
++        assert!(out.iter().all(|&b| (b as i8).abs() < 3), "{out:?}");
++        // Full scale reaches the cap and stays inside it. Both coils carry the
++        // same wave, which alternates once per sampled frame: only every eighth
++        // mixer frame is taken.
++        let m = mixed(4, &|i, c| {
++            if c == 2 || c == 3 {
++                if (i / 8) % 2 == 0 {
++                    1.0
++                } else {
++                    -1.0
++                }
++            } else {
++                0.0
++            }
++        });
++        let mut p = ActuatorFrames::new(0.0, 0.0, 64);
++        p.frame(&m, &mut out);
++        assert!(out.iter().any(|&b| (b as i8) == -64 || (b as i8) == 64));
++        assert!(out.iter().all(|&b| (-64..=64).contains(&(b as i8))));
++    }
++
++    #[test]
++    fn the_subwoofer_route_keeps_bass_and_throws_away_treble() {
++        let energy = |freq: f64| {
++            let m = mixed(4, &|i, c| {
++                if c == 0 {
++                    (2.0 * std::f64::consts::PI * freq * (i as f64 / 48_000.0)).sin() as f32
++                } else {
++                    0.0
++                }
++            });
++            let mut p = ActuatorFrames::new(200.0, 2.6, 64);
++            let mut out = [0u8; BT_ACTUATORS];
++            for _ in 0..8 {
++                p.frame(&m, &mut out);
++            }
++            out.iter()
++                .map(|&b| (b as i8).abs() as f64)
++                .sum::<f64>()
++                / BT_ACTUATORS as f64
++        };
++        let bass = energy(60.0);
++        let treble = energy(3_000.0);
++        assert!(bass > 8.0, "the 60 Hz tone is not carried: {bass}");
++        assert!(treble < bass / 4.0, "3 kHz is not attenuated: {treble} vs {bass}");
++    }
++
+     #[test]
+     fn speaker_routing_fields() {
+         let mut common = [0u8; 47];
+diff --git a/crates/larp-loader/src/sony_pad.rs b/crates/larp-loader/src/sony_pad.rs
+index da9c0e4..c43472b 100644
+--- a/crates/larp-loader/src/sony_pad.rs
++++ b/crates/larp-loader/src/sony_pad.rs
+@@ -17,11 +17,16 @@
+ //!   on DualSense; disables motor rumble on DualShock 4 as well).
+ //! - `LARP_RUMBLE_GAIN`: motor level multiplier, 0.5 to 8 (default 1; VIctory-xmem's
+ //!   `VICTORY_RUMBLE_GAIN` defaults to 2).
++//! - `LARP_SUBWOOFER=0` (off switch), `LARP_SUBWOOFER_GAIN`,
++//!   `LARP_SUBWOOFER_CUTOFF`: the bass route of [`crate::bt_audio`], Bluetooth
++//!   only and on unless switched off.
+ //!
+ //! Once [`crate::haptics`] has the controller-speaker path in place
+-//! (`LARP_SPEAKER`), every USB output report to a DualSense also carries the
+-//! audio routing that unmutes its internal speaker, so no later light bar or
+-//! trigger report can leave the speaker muted. Bluetooth carries no audio.
++//! (`LARP_SPEAKER`), every output report to a DualSense also carries the audio
++//! routing that unmutes its internal speaker, so no later light bar or trigger
++//! report can leave the speaker muted. Over USB that speaker and the actuator
++//! coils are played from a 4-channel audio endpoint; over Bluetooth, which has
++//! no such endpoint, [`crate::bt_audio`] writes them into HID reports.
+ 
+ use std::ffi::OsStr;
+ use std::os::windows::ffi::OsStrExt;
+@@ -240,7 +245,8 @@ pub fn active_kind() -> Option<PadKind> {
+ 
+ /// Whether a DualSense is attached over USB. Only a USB DualSense exposes the
+ /// 4-channel audio endpoint the controller-speaker path plays on; Bluetooth
+-/// carries no audio.
++/// carries no such endpoint, and its audio goes out over HID reports instead
++/// (see [`crate::bt_audio`]).
+ pub fn dualsense_usb_present() -> bool {
+     enabled()
+         && find_sony_pads()
+@@ -248,6 +254,44 @@ pub fn dualsense_usb_present() -> bool {
+             .any(|dev| dev.kind == PadKind::DualSense && !dev.bluetooth)
+ }
+ 
++/// Whether any attached DualSense can be given the controller-speaker and
++/// actuator audio at all: over USB through its audio endpoint, over Bluetooth
++/// through its HID audio reports. Either one keeps route 6 off the TV.
++pub fn dualsense_audio_present() -> bool {
++    enabled()
++        && find_sony_pads()
++            .iter()
++            .any(|dev| dev.kind == PadKind::DualSense)
++}
++
++/// The hidraw node of the DualSense attached over Bluetooth, whose audio has to
++/// be written into reports rather than into an audio endpoint. The pad the
++/// writer thread drives when it has one: audio and effects belong to one pad.
++pub(crate) fn bt_audio_path() -> Option<String> {
++    if !enabled() {
++        return None;
++    }
++    let active = OUT
++        .0
++        .lock()
++        .unwrap_or_else(|e| e.into_inner())
++        .active
++        .clone();
++    if let Some(dev) = active {
++        return (dev.kind == PadKind::DualSense && dev.bluetooth).then_some(dev.path);
++    }
++    find_sony_pads()
++        .into_iter()
++        .find(|dev| dev.kind == PadKind::DualSense && dev.bluetooth)
++        .map(|dev| dev.path)
++}
++
++/// The pad generation, which changes whenever the active pad's node is reopened.
++/// A pump that writes reports of its own uses it to notice a reconnect.
++pub(crate) fn pad_generation() -> u64 {
++    PAD_GEN.load(Ordering::Relaxed)
++}
++
+ pub fn set_haptics_active(active: bool) {
+     HAPTICS_ACTIVE.store(active, Ordering::Relaxed);
+ }
+@@ -564,6 +608,31 @@ fn build_dualsense_common(
+     c
+ }
+ 
++/// The state block the writer thread would put in the DualSense report it sends
++/// next, from the same live state: the title's trigger effects, the light bar,
++/// the motor levels, the speaker routing.
++///
++/// A second writer of pad reports - [`crate::bt_audio`]'s audio pump - has to
++/// carry this block rather than a fixed one. Its reports arrive ~94 times a
++/// second while the writer is event-driven, so a block that declares the L2/R2
++/// effect slots valid with nothing in them wipes an effect the title set a
++/// moment earlier and never re-sends it: the resistive triggers and the
++/// adaptive throttle die.
++pub(crate) fn dualsense_state_block() -> [u8; 47] {
++    let s = OUT.0.lock().unwrap_or_else(|e| e.into_inner());
++    let r = RUMBLE.load(Ordering::Relaxed);
++    let low = if s.stopping { 0 } else { ((r >> 8) & 0xFF) as u8 };
++    let high = if s.stopping { 0 } else { (r & 0xFF) as u8 };
++    build_dualsense_common(
++        &s.wanted,
++        low,
++        high,
++        true,
++        HAPTICS_ACTIVE.load(Ordering::Relaxed),
++        SPEAKER_ROUTING.load(Ordering::Relaxed),
++    )
++}
++
+ pub fn build_ds4_usb_report(out: &Output, low: u8, high: u8, send_rumble: bool) -> Option<[u8; 32]> {
+     let mut flags = 0u8;
+     if send_rumble {
+@@ -619,7 +688,7 @@ pub fn build_ds4_bt_report(out: &Output, low: u8, high: u8, send_rumble: bool) -
+     Some(r)
+ }
+ 
+-fn write_all(h: HANDLE, data: &[u8]) -> bool {
++pub(crate) fn write_all(h: HANDLE, data: &[u8]) -> bool {
+     let mut written = 0u32;
+     // SAFETY: valid handle and slice buffer.
+     let ok = unsafe {
+@@ -662,8 +731,7 @@ fn write_hid_report(
+             }
+         }
+         PadKind::DualSense => {
+-            let common =
+-                build_dualsense_common(out, low, high, send_rumble, audio_haptics, speaker && !bluetooth);
++            let common = build_dualsense_common(out, low, high, send_rumble, audio_haptics, speaker);
+             if bluetooth {
+                 let mut r = [0u8; 78];
+                 *seq = (*seq + 1) & 0x0F;
+@@ -864,7 +932,7 @@ fn verify_hidraw_identity(dev: &DeviceIdentity) -> bool {
+         .is_some_and(|(bus, vid, pid)| vid == SONY_VID && pid == dev.pid && (bus == 0x0005) == dev.bluetooth)
+ }
+ 
+-fn open_hidraw(path: &str, write: bool) -> Option<HANDLE> {
++pub(crate) fn open_hidraw(path: &str, write: bool) -> Option<HANDLE> {
+     let wide: Vec<u16> = OsStr::new(path).encode_wide().chain([0]).collect();
+     let access = if write { GENERIC_READ | GENERIC_WRITE } else { GENERIC_READ };
+     // SAFETY: NUL-terminated wide path.
+@@ -1109,12 +1177,9 @@ fn writer_thread() {
+ 
+         if let (Some(h), Some(dev)) = (handle, current.as_ref()) {
+             let r = RUMBLE.load(Ordering::Relaxed);
+-            let audio_haptics = dev.kind == PadKind::DualSense
+-                && !dev.bluetooth
+-                && HAPTICS_ACTIVE.load(Ordering::Relaxed);
+-            let speaker = dev.kind == PadKind::DualSense
+-                && !dev.bluetooth
+-                && SPEAKER_ROUTING.load(Ordering::Relaxed);
++            let audio_haptics =
++                dev.kind == PadKind::DualSense && HAPTICS_ACTIVE.load(Ordering::Relaxed);
++            let speaker = dev.kind == PadKind::DualSense && SPEAKER_ROUTING.load(Ordering::Relaxed);
+             let low = if stopping { 0 } else { ((r >> 8) & 0xFF) as u8 };
+             let high = if stopping { 0 } else { (r & 0xFF) as u8 };
+             let was_rumbling = last_low != 0 || last_high != 0;

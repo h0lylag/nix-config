@@ -78,12 +78,13 @@ let
     };
     # The larp fork of VIctory, hosted on radicle: Linux/RADV/DualSense fixes
     # merged natively, and it ships its own Linux build and launch scripts,
-    # so this runner only supplies what those scripts ask for. Its in-tree
-    # vkd3d-proton DLLs carry the wave32 + typed-UAV patches for RDNA, so no
-    # patched Mesa and no rebuilt vkd3d here. Pinned to the main branch tip.
+    # so this runner only supplies what those scripts ask for. Its vkd3d-proton
+    # pin is the commit its README names, patched with larp's own wave32 +
+    # typed-UAV patches, and ../vkd3d.nix builds that pair instead of the DLLs
+    # the tree commits; no patched Mesa. Pinned to the main branch tip.
     larp =
-      larp "larp" "0eb8c817e79d4029d0328bc4a335b473273b6246"
-        "sha256-TJ47x4nJHELPn+FWgNLBrNAqvMw3yrU+yp4S+mq9h5Q=";
+      larp "larp" "fba8ccc037482a27d754bd89d7a5ca3d9ff3a978"
+        "sha256-k/rQDkX9yctUknORIrQ6gVO1EfIEcu8DQjT45Vytb7Q=";
   };
   default-runner = "xmem";
 

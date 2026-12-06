@@ -1,5 +1,6 @@
-# The mod switches this runner's third-party patches read, and how they reach
-# larp.exe. launch-linux.sh scrubs every inherited LARP_* name and re-exports
+# The switches this runner's patches read (third-party mods and our own
+# patches/larp-bt-audio.patch), and how they reach larp.exe. launch-linux.sh
+# scrubs every inherited LARP_* name and re-exports
 # only its own allowlist, so a switch set with
 # `gta6 play LARP_SPEEDOMETER_LAYOUT=man6` never survives to the game. The
 # runner wrapper parks each switch in a bare GTA6_* name the scrub leaves alone,
@@ -38,6 +39,25 @@ let
     {
       larp = "SPEEDOMETER_SCALE";
       gta6 = "SPEEDO_SCALE";
+      default = "";
+    }
+    # The subwoofer route of patches/larp-bt-audio.patch (the DualSense's
+    # actuator coils playing a low-passed copy of the controller-speaker audio
+    # over Bluetooth). ON by default, like the patch itself: turn it off with
+    # `gta6 play LARP_SUBWOOFER=0`.
+    {
+      larp = "SUBWOOFER";
+      gta6 = "SUBWOOFER";
+      default = "1";
+    }
+    {
+      larp = "SUBWOOFER_GAIN";
+      gta6 = "SUBWOOFER_GAIN";
+      default = "";
+    }
+    {
+      larp = "SUBWOOFER_CUTOFF";
+      gta6 = "SUBWOOFER_CUTOFF";
       default = "";
     }
   ];

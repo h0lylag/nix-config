@@ -100,6 +100,16 @@ let
   # fails here, by design. (It is not the last re-export -- the allowlist
   # keeps going with LARP_OWNED_DURABLES, LARP_SHADER_OPT and friends; the
   # anchor only has to stay one-of-a-kind.)
+  # The DualSense's own speaker and actuator coils over Bluetooth, in larp's
+  # Rust: a `0x36` report container (Opus for the speaker, a 64-sample waveform
+  # for the coils) written to the pad's hidraw node, since a Bluetooth pad
+  # exposes no audio endpoint for the USB path to play on. Ours, not upstream's,
+  # so it lives in patches/ rather than coming from fetchpatch. It reads the
+  # SUBWOOFER switches below and needs no new build input: larp already depends
+  # on the pure-Rust `opus-pure` for xapu.dll's Opus streams. A larp bump that
+  # moves crates/larp-loader/src/{sony_pad,haptics,pad_audio,lib}.rs or the
+  # larp-loader manifest fails applyPatches on purpose; rebase the patch then.
+  # `git -C <larp> diff` of Boss's tree at the pin is the starting point.
   # --fuzz=0: GNU patch otherwise tolerates context drift, and a drifted
   # third-party hunk is exactly the silent break.
   runner-src = applyPatches {
@@ -109,6 +119,7 @@ let
       view-heap-amd
       first-person-mod
       speedometer-mod
+      ../patches/larp-bt-audio.patch
     ];
     patchFlags = [
       "-p1"
