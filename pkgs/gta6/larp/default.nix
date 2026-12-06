@@ -48,10 +48,14 @@ let
   # game is installed; link_saves fails if the installed dump names another.
   title-id = "7952987A";
 
-  # Villain-GH/victory-mods, commit a2b16b0: that repo's three larp patches,
-  # applied in upstream's order. 0001 (heap) is on by itself; 0002 first person
-  # and 0003 speedometer are switch-gated in the patches, but the play case turns
-  # them on by default (see the GTA6_FP / GTA6_SPEEDO handoff there).
+  # Villain-GH/victory-mods, commit a2b16b0: 0001 (heap) is on by itself and
+  # 0002 first person is switch-gated, with the play case turning it on by
+  # default (see the GTA6_FP handoff there). 0003 speedometer is dropped as of
+  # the 8892dff bump: upstream split planes.rs record() into record()/record_to()
+  # and the old hunks still matched at fuzz=0, merging the pre-split body into
+  # the new signature -- an E0425 compile break, exactly the silent drift the
+  # --fuzz=0 flag cannot catch. Restore only with a patch rebased onto the new
+  # record()/record_to()/record_in() shape.
 
   # AMD view heap: larp's replacement shaders (target/shader-replace, which this
   # runner links next to larp.exe) have the portable 1,000,000-view heap's slots
@@ -76,16 +80,6 @@ let
     hash = "sha256-gzMlfD195Vlo56brrn3nv894mBTcMIQ67l/oKU3gAPU=";
   };
 
-  # Speedometer: a transparent round dial (needle, speed, fuel/battery, NOS)
-  # drawn over the game. Off unless LARP_SPEEDOMETER=1|mph|kmh reaches larp.exe
-  # -- see the GTA6_SPEEDO handoff below and the play case. All in larp-gpu: a
-  # larp bump that moves crates/larp-gpu/src/{overlay,planes,lib}.rs fails
-  # applyPatches on purpose.
-  speedometer-mod = fetchpatch {
-    url = "https://github.com/Villain-GH/victory-mods/raw/a2b16b0c02ae83bead57c4a6d3b180eac19e84e2/larp/0003-Speedometer-transparent-round-dial-with-RPM-NOS-and-.patch";
-    hash = "sha256-TsxXppRF76C7FgePbDXf85Wz5A03K2homwhMIOn4h2k=";
-  };
-
   # The mod switch table, and both halves of their handoff: what the play case
   # parks and what the launcher copy re-arms. Add a switch there, not here.
   launch-env = import ./launch-env.nix { inherit lib; };
@@ -93,7 +87,7 @@ let
   # The copy the launcher installs. launch-linux.sh scrubs every inherited
   # LARP_* var and re-exports only its allowlist, which knows none of the mod
   # switches, so the switches set by
-  # `gta6 play LARP_FIRST_PERSON=1 LARP_SPEEDOMETER=mph` would never reach
+  # `gta6 play LARP_FIRST_PERSON=1 LARP_SUBWOOFER=0` would never reach
   # larp.exe. The play case parks them in bare GTA6_* names the scrub leaves
   # alone, and launch-env.reExport re-arms them in the launcher copy.
   # Anchored on the LARP_FRAME_RATE re-export: a bump that rewords that line
@@ -118,7 +112,6 @@ let
     patches = [
       view-heap-amd
       first-person-mod
-      speedometer-mod
       ../patches/larp-bt-audio.patch
     ];
     patchFlags = [
@@ -655,13 +648,10 @@ writeShellApplication {
         export GAME_DIR="$GTA6_GAME"
         # Park the mod switches (their table is launch-env.nix) in the bare
         # GTA6_* names launch-linux.sh does not scrub; its copy re-arms them.
-        # First person (1) and the mph dial are ON by default; the dial's
-        # DEMO/LAYOUT/SCALE are opt-in: LARP_SPEEDOMETER_DEMO=1,
-        # LARP_SPEEDOMETER_LAYOUT=dial|man6, LARP_SPEEDOMETER_SCALE=1.25.
-        # Metric dial with `LARP_SPEEDOMETER=kmh`. Caveat: this dump binds the
-        # title's first-person toggle to no input, so the View cycle walks you
-        # into first person but nothing walks you back out -- the exit is
-        # `gta6 play LARP_FIRST_PERSON=0`.
+        # First person (1) and the pad subwoofer (1) are ON by default. Caveat:
+        # this dump binds the title's first-person toggle to no input, so the
+        # View cycle walks you into first person but nothing walks you back
+        # out -- the exit is `gta6 play LARP_FIRST_PERSON=0`.
         ${lib.replaceStrings [ "\n" ] [ "\n    " ] launch-env.park}
         if [[ -n "$cpus" ]]; then
           exec taskset -c "$cpus" "$runner/launch-linux.sh" "$@"

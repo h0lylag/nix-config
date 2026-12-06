@@ -2,7 +2,7 @@
 # patches/larp-bt-audio.patch), and how they reach larp.exe. launch-linux.sh
 # scrubs every inherited LARP_* name and re-exports
 # only its own allowlist, so a switch set with
-# `gta6 play LARP_SPEEDOMETER_LAYOUT=man6` never survives to the game. The
+# `gta6 play LARP_SUBWOOFER_CUTOFF=80` never survives to the game. The
 # runner wrapper parks each switch in a bare GTA6_* name the scrub leaves alone,
 # and the launcher copy re-arms it after the scrub. One table drives both
 # halves, plus a build-time check that the patched source still reads every
@@ -20,26 +20,6 @@ let
       larp = "FIRST_PERSON";
       gta6 = "FP";
       default = "1";
-    }
-    {
-      larp = "SPEEDOMETER";
-      gta6 = "SPEEDO";
-      default = "mph";
-    }
-    {
-      larp = "SPEEDOMETER_DEMO";
-      gta6 = "SPEEDO_DEMO";
-      default = "";
-    }
-    {
-      larp = "SPEEDOMETER_LAYOUT";
-      gta6 = "SPEEDO_LAYOUT";
-      default = "";
-    }
-    {
-      larp = "SPEEDOMETER_SCALE";
-      gta6 = "SPEEDO_SCALE";
-      default = "";
     }
     # The subwoofer route of patches/larp-bt-audio.patch (the DualSense's
     # actuator coils playing a low-passed copy of the controller-speaker audio
@@ -92,8 +72,7 @@ in
 
   # Every name in the table must still be read by the patched tree. A switch
   # the source stopped reading is a dead env var nothing reports at play time.
-  # Matched at the name boundary: SPEEDOMETER is a prefix of SPEEDOMETER_LAYOUT
-  # and friends, so a bare substring match would never fail for it.
+  # Matched at the name boundary, so SUBWOOFER never passes for SUBWOOFER_GAIN.
   check = ''
     for n in ${lib.concatMapStringsSep " " (s: s.larp) switches}; do
       grep -rqE "LARP_''${n}([^A-Z0-9_]|$)" crates apps || {

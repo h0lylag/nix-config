@@ -13,7 +13,7 @@
 
 let
   pname = "gta6";
-  version = "0-unstable-2026-12-05";
+  version = "0-unstable-2026-12-06";
 
   # Where the game, saves and per-runner state live: relic's 970 EVO data disk,
   # so the ~240 GiB install does not fill the boot drive. GTA6_DIR overrides it.
@@ -83,8 +83,8 @@ let
     # typed-UAV patches, and ../vkd3d.nix builds that pair instead of the DLLs
     # the tree commits; no patched Mesa. Pinned to the main branch tip.
     larp =
-      larp "larp" "fba8ccc037482a27d754bd89d7a5ca3d9ff3a978"
-        "sha256-k/rQDkX9yctUknORIrQ6gVO1EfIEcu8DQjT45Vytb7Q=";
+      larp "larp" "8892dff78221101a705fbde9779b0e72c8460a06"
+        "sha256-HD670s4joo54DJX/h6cHt5ZxfU42ToL/DRSgLI59FQc=";
   };
   default-runner = "xmem";
 
