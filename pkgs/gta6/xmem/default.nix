@@ -29,6 +29,10 @@
   pname,
   version,
   src,
+  # The vkd3d-proton commit this runner's setup.sh names, from the launcher
+  # recipe (both runners build one commit and patch it differently).
+  vkd3d-rev,
+  vkd3d-src-hash,
   # The runner's setup.sh pins RADV's pipeline-cache key; "" when it does not.
   radvBuildId ? "",
 }:
@@ -48,7 +52,28 @@ let
     victory-src = src;
     inherit radvBuildId;
   };
-  vkd3d = callPackage ./vkd3d.nix { victory-src = src; };
+  # vkd3d-proton at the pin the launcher recipe hands us (the same commit larp
+  # builds, with VIctory's own patch pair instead of larp's), guarded against
+  # this runner's setup.sh by ../vkd3d.nix.
+  vkd3d = callPackage ../vkd3d.nix {
+    pname = "vkd3d-proton-victory";
+    version = "0-unstable-${lib.substring 0 7 vkd3d-rev}";
+    runner-src = src;
+    rev = vkd3d-rev;
+    srcHash = vkd3d-src-hash;
+    pinFile = "setup.sh";
+    pinTexts = [ " ${vkd3d-rev})" ];
+    patches = [
+      {
+        patch = "${src}/patches/vkd3d.patch";
+        dir = null;
+      }
+      {
+        patch = "${src}/patches/vkd3d.dxil-spirv.patch";
+        dir = "subprojects/dxil-spirv";
+      }
+    ];
+  };
   wineserver = callPackage ./wineserver.nix {
     victory-src = src;
     inherit wine;

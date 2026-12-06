@@ -20,11 +20,21 @@ let
   mount-point = "/mnt/nvme-970";
   state-dir = "${mount-point}/Games/gta6";
 
+  # The vkd3d-proton commit both runners build, handed to each recipe: they pin
+  # the same upstream commit but patch it differently (../vkd3d.nix), and each
+  # guards the pin in its own prose -- larp's README-LINUX.md, VIctory's
+  # setup.sh -- which is why the value lives where the call is, not inside the
+  # builder. If one runner ever needs another commit, give it its own pin here;
+  # do not copy these two lines into a runner.
+  vkd3d-rev = "71cae091b06571e51446cf2a937f0b04c237c04d";
+  # fetchSubmodules source hash, so the dxil-spirv submodule commit is pinned too.
+  vkd3d-src-hash = "sha256-4EHYkhyZwrAJ52btQB//UtRTl5oNnnCpD+sNpAMMz44=";
+
   xmem =
     name: rev: hash:
     callPackage ./xmem {
       pname = name;
-      inherit version;
+      inherit version vkd3d-rev vkd3d-src-hash;
       src = fetchFromGitHub {
         owner = "lobomfz";
         repo = "VIctory-xmem";
@@ -36,7 +46,7 @@ let
     name: rev: hash:
     callPackage ./larp {
       pname = name;
-      inherit version;
+      inherit version vkd3d-rev vkd3d-src-hash;
       src = fetchFromRadicle {
         seed = "iris.radicle.network";
         repo = "rad:z2tadPKSM3uTodtWFW6Fxwco7aksS";
@@ -57,7 +67,7 @@ let
     # Mesa/vkd3d/wine pins as main, so only the rev, hash and build id differ.
     xmem-rdna = callPackage ./xmem {
       pname = "xmem-rdna";
-      inherit version;
+      inherit version vkd3d-rev vkd3d-src-hash;
       radvBuildId = "94a2da49204f9423889fc7107d8d604091e2688e";
       src = fetchFromGitHub {
         owner = "lobomfz";

@@ -6,6 +6,7 @@
   fetchpatch,
   applyPatches,
   callPackage,
+  linkFarm,
   writeShellApplication,
   coreutils,
   gawk,
@@ -33,6 +34,10 @@
   pname,
   version,
   src,
+  # The vkd3d-proton commit this runner's README-LINUX.md names, from the
+  # launcher recipe (both runners build one commit and patch it differently).
+  vkd3d-rev,
+  vkd3d-src-hash,
 }:
 
 let
@@ -81,12 +86,16 @@ let
     hash = "sha256-TsxXppRF76C7FgePbDXf85Wz5A03K2homwhMIOn4h2k=";
   };
 
+  # The mod switch table, and both halves of their handoff: what the play case
+  # parks and what the launcher copy re-arms. Add a switch there, not here.
+  launch-env = import ./launch-env.nix { inherit lib; };
+
   # The copy the launcher installs. launch-linux.sh scrubs every inherited
-  # LARP_* var and re-exports only its allowlist, which knows neither
-  # LARP_FIRST_PERSON nor LARP_SPEEDOMETER, so the switches set by
+  # LARP_* var and re-exports only its allowlist, which knows none of the mod
+  # switches, so the switches set by
   # `gta6 play LARP_FIRST_PERSON=1 LARP_SPEEDOMETER=mph` would never reach
-  # larp.exe. Re-arm them in the launcher from GTA6_FP / GTA6_SPEEDO --
-  # bare names the scrub leaves alone, which the play case parks them in.
+  # larp.exe. The play case parks them in bare GTA6_* names the scrub leaves
+  # alone, and launch-env.reExport re-arms them in the launcher copy.
   # Anchored on the LARP_FRAME_RATE re-export: a bump that rewords that line
   # fails here, by design. (It is not the last re-export -- the allowlist
   # keeps going with LARP_OWNED_DURABLES, LARP_SHADER_OPT and friends; the
@@ -106,17 +115,15 @@ let
       "--fuzz=0"
     ];
     postPatch = ''
+      # The tree commits prebuilt vkd3d-proton DLLs; ../vkd3d.nix builds that
+      # pair at the pin, so the copy the runner syncs stays source-only.
+      rm -rf vkd3d-proton
       patchShebangs .
       substituteInPlace launch-linux.sh \
         --replace-fail \
-          'if [ -n "$OPT_FRAME_RATE" ]; then export LARP_FRAME_RATE="$OPT_FRAME_RATE"; fi' \
-          'if [ -n "$OPT_FRAME_RATE" ]; then export LARP_FRAME_RATE="$OPT_FRAME_RATE"; fi
-      # gta6: the first-person and speedometer mods read LARP_FIRST_PERSON and
-      # LARP_SPEEDOMETER, scrubbed with the other inherited LARP_* vars above.
-      # Park them in GTA6_FP / GTA6_SPEEDO (the runner wrapper) and re-arm here,
-      # so `gta6 play LARP_FIRST_PERSON=1 LARP_SPEEDOMETER=mph` works.
-      if [ -n "''${GTA6_FP:-}" ]; then export LARP_FIRST_PERSON="''${GTA6_FP}"; fi
-      if [ -n "''${GTA6_SPEEDO:-}" ]; then export LARP_SPEEDOMETER="''${GTA6_SPEEDO}"; fi'
+          ${lib.escapeShellArg launch-env.anchor} \
+          ${lib.escapeShellArg launch-env.reExport}
+      ${launch-env.check}
     '';
   };
 
@@ -157,14 +164,57 @@ let
     hash = "sha256-Xem22fVHWg8mIuTLzojN5Gxokp2b0LvDU8cAVpl7t3E=";
   };
 
-  # DXVK's dxgi/d3d11: launch-linux.sh refuses to start without a DXVK
-  # dxgi.dll under PROTON, and installs it into the prefix itself. Same pin
-  # as the VIctory runners. d3d11 too: the launcher forces d3d11=n,b, and
-  # wine's builtin d3d11 aborts when the dxgi it handshakes with is DXVK's.
-  dxvk = fetchurl {
-    url = "https://github.com/doitsujin/dxvk/releases/download/v3.1.1/dxvk-3.1.1.tar.gz";
-    sha256 = "40565b4a724aadc4433fa4e010b4b23916d9b1f1baeee64e17186db94f54e608";
+  # vkd3d-proton at the commit README-LINUX.md names (guarded in the build),
+  # with that README's two patches applied, instead of the prebuilt pair the
+  # tree commits. larp is a VIctory fork and pins the same commit; the patch
+  # pair is larp's own (Wave32 cap, typed-UAV coherence), so this build is not
+  # the bytes upstream ships -- nixpkgs' MinGW toolchain and its own flags.
+  # They land in bin/, and the two DLLs go to the runner root as vkd3d-proton/
+  # because that is the one place launch-linux.sh looks for a patched build.
+  vkd3d = callPackage ../vkd3d.nix {
+    pname = "${pname}-vkd3d";
+    inherit version;
+    runner-src = src;
+    rev = vkd3d-rev;
+    srcHash = vkd3d-src-hash;
+    pinFile = "README-LINUX.md";
+    pinTexts = [
+      "commit `${lib.substring 0 12 vkd3d-rev}`"
+      "`subprojects/dxil-spirv` at `b540c8a2484e`"
+    ];
+    patches = [
+      {
+        patch = "${src}/patches/vkd3d-proton-wave32.patch";
+        dir = null;
+      }
+      {
+        patch = "${src}/patches/dxil-spirv-typed-uav-coherence.patch";
+        dir = "subprojects/dxil-spirv";
+      }
+    ];
   };
+  vkd3d-dlls = linkFarm "${pname}-vkd3d-dlls" [
+    {
+      name = "d3d12.dll";
+      path = "${vkd3d}/bin/d3d12.dll";
+    }
+    {
+      name = "d3d12core.dll";
+      path = "${vkd3d}/bin/d3d12core.dll";
+    }
+  ];
+
+  # The prebuilt pairs pinned trees themselves carried, which this recipe used
+  # to ship, for as long as a runner state dir can still hold one: sync_runner
+  # replaces exactly these bytes with the link to the store build. Add the pair
+  # a larp bump leaves behind here, so a state dir that never ran the store build
+  # still migrates; any other bytes are the user's and are left alone.
+  shipped-vkd3d-pairs = [
+    [
+      "492481148cbd85f5c52d5e3e8e67b185752774954d5453f84de59130eb2c8578"
+      "7f991a6ace02baf6c7cdef621d6567564daca54eec8f9c713cfe1bd771014b8c"
+    ]
+  ];
 
   # The gta6master trainer (MIT): a loader that injects gta6master.dll into the
   # runner process owning the game window. larp is a VIctory fork and runs the
@@ -177,10 +227,23 @@ let
   };
   runner-exe = gta6master-app.passthru.runner-exe;
 
+  # DXVK's Windows DLLs, from the release archive rather than nixpkgs' dxvk:
+  # this package is evaluated in several package sets, and the top-level dxvk
+  # there is not one shape (relic's host set carries a dxvk with no MinGW DLL
+  # passthru at all), while the x64/dxgi.dll + x64/d3d11.dll pair below is what
+  # the sibling ../xmem runner's own setup.sh downloads. Same pin, and larp's
+  # tree names no DXVK of its own: it takes whatever $PROTON ships.
+  dxvk-version = "3.1.1";
+  dxvk = fetchurl {
+    url = "https://github.com/doitsujin/dxvk/releases/download/v${dxvk-version}/dxvk-${dxvk-version}.tar.gz";
+    sha256 = "40565b4a724aadc4433fa4e010b4b23916d9b1f1baeee64e17186db94f54e608";
+  };
+
   # The Proton-shaped directory launch-linux.sh wants: wine and wineserver
   # from nixpkgs (GE-Proton is an FHS build and dies at /lib/ld-linux.so.2
   # on NixOS), and DXVK's DLLs under lib/wine/dxvk/x86_64-windows where its
-  # first probe looks. The tree's own patched vkd3d-proton covers d3d12.
+  # first probe looks. d3d12 is the patched vkd3d-proton pair linked into the
+  # runner root, which the launcher installs into the prefix from there.
   proton = stdenvNoCC.mkDerivation {
     pname = "${pname}-proton";
     inherit version;
@@ -201,7 +264,8 @@ let
         --strip-components 2 --wildcards '*/x64/dxgi.dll' '*/x64/d3d11.dll'
       test -f $out/lib/wine/dxvk/x86_64-windows/dxgi.dll \
         -a -f $out/lib/wine/dxvk/x86_64-windows/d3d11.dll
-      printf 'gta6-larp (nixpkgs wine %s + DXVK)\n' "${wine.version}" > $out/version
+      printf 'gta6-larp (nixpkgs wine %s + DXVK %s)\n' \
+        "${wine.version}" "${dxvk-version}" > $out/version
       runHook postInstall
     '';
     meta.license = with lib.licenses; [
@@ -257,23 +321,13 @@ let
     dontUnpack = true;
     installPhase = ''
       runHook preInstall
-      # Pin guards: a runner bump that moves the DXC pin or the vkd3d build
-      # its in-tree DLLs came from fails the build on purpose. The DLLs
-      # themselves, not README prose: the launcher installs exactly these
-      # two into the prefix, so their bytes are the thing worth pinning
-      # (README-LINUX.md:107 names the vkd3d-proton rev they came from).
+      # Pin guard: a runner bump that moves the DXC pin fails the build on
+      # purpose. The vkd3d-proton pin is guarded in ../vkd3d.nix, where that
+      # runner's own patches are applied to the commit its README names.
       grep -qF -- '71ee050836a94a9086dd8dfae37c7aa82e7bec55743f4601c3c38d6fb648f005' ${src}/build.sh ||
         { echo "larp's build.sh no longer pins that DXC sha256" >&2; exit 1; }
       grep -qF -- 'linux_dxc_2026_11_25.x86_x64.tar.gz' ${src}/build.sh ||
         { echo "larp's build.sh no longer names that DXC asset" >&2; exit 1; }
-      (
-        cd ${src}
-        printf '%s\n' \
-          '492481148cbd85f5c52d5e3e8e67b185752774954d5453f84de59130eb2c8578  vkd3d-proton/d3d12.dll' \
-          '7f991a6ace02baf6c7cdef621d6567564daca54eec8f9c713cfe1bd771014b8c  vkd3d-proton/d3d12core.dll' |
-          sha256sum --strict -c -
-      ) ||
-        { echo "larp's shipped vkd3d-proton DLLs are no longer the ones this guard names: recheck the rev and rehash" >&2; exit 1; }
       mkdir -p $out
       ln -s ${dxc-dir} $out/dxc
       cp ${d3dcompiler} $out/d3dcompiler_47.dll
@@ -326,15 +380,17 @@ writeShellApplication {
     # Copy the pinned tree in, keeping its build state and what it and the
     # launcher write into it. The launcher's .larp-root policy self-ignores
     # cache/, data/, logs/ and prefix/ (launch-linux.sh:527); bin/ (the
-    # --deploy dir) and local/ (the trainer, see its case) are ours, added
-    # for the same reason: rsync --delete would wipe them every sync.
-    # options.ini is the user's tuning, game-dir.txt upstream's own.
+    # --deploy dir), local/ (the trainer, see its case) and vkd3d-proton/ (the
+    # store-built DLL pair, a link) are ours, added for the same reason: rsync
+    # --delete would wipe them every sync. options.ini is the user's tuning,
+    # game-dir.txt upstream's own.
     sync_runner() {
       mkdir -p "$runner/deps"
       rsync -a --delete --chmod=u+w,go-w \
         --exclude /deps --exclude /target --exclude /bin --exclude /local \
         --exclude /cache --exclude /data --exclude /logs --exclude /prefix \
         --exclude /options.ini --exclude /game-dir.txt \
+        --exclude /vkd3d-proton \
         --exclude /.gta6-build-tree \
         ${runner-src}/ "$runner/"
       local e name
@@ -346,6 +402,37 @@ writeShellApplication {
         fi
         ln -sfn "$e" "$runner/deps/$name"
       done
+      # The patched vkd3d-proton pair, built from the pin, where launch-linux.sh
+      # looks for it. A real directory here is the prebuilt copy a pinned tree
+      # carried, which this recipe used to ship: one of the pairs this file names
+      # is replaced with the link, and anything else is left alone with its
+      # hashes printed, so removing it is a decision the user can actually make.
+      vdir="$runner/vkd3d-proton"
+      if [[ -e "$vdir" && ! -L "$vdir" ]]; then
+        for f in d3d12.dll d3d12core.dll; do
+          if [[ ! -f "$vdir/$f" ]]; then
+            printf '%s holds no %s: rm -rf "%s" to use the store-built vkd3d-proton\n' \
+              "$vdir" "$f" "$vdir" >&2
+            exit 1
+          fi
+        done
+        found="$(sha256sum "$vdir/d3d12.dll" | cut -d' ' -f1) $(sha256sum "$vdir/d3d12core.dll" | cut -d' ' -f1)"
+        pairs=(${
+          lib.concatMapStringsSep " " (p: "\"${lib.elemAt p 0} ${lib.elemAt p 1}\"") shipped-vkd3d-pairs
+        })
+        for pair in "''${pairs[@]}"; do
+          if [[ "$pair" == "$found" ]]; then
+            rm -rf "$vdir"
+            break
+          fi
+        done
+        if [[ -e "$vdir" ]]; then
+          printf '%s holds d3d12.dll %s and d3d12core.dll %s, which this recipe does not recognize: rm -rf "%s" to use the store-built vkd3d-proton\n' \
+            "$vdir" "''${found% *}" "''${found#* }" "$vdir" >&2
+          exit 1
+        fi
+      fi
+      ln -sfn ${vkd3d-dlls} "$vdir"
       # The PS5/PS4 button prompt assets upstream ships (data/dualsense-icons
       # is the only thing under data/ it tracks): larp enables the PS5 icon
       # override when this folder exists, so the DualSense shows DualSense
@@ -555,14 +642,16 @@ writeShellApplication {
         # DualSense regardless of host udev ACLs.
         cpus=$(vcache_cpus)
         export GAME_DIR="$GTA6_GAME"
-        # Both ON by default: first person (1) and the mph dial. Caveat: this dump
-        # binds the title's first-person toggle to no input, so the View cycle
-        # walks you into first person but nothing walks you back out -- the exit is
-        # `gta6 play LARP_FIRST_PERSON=0`. Both switches are parked in bare names
-        # launch-linux.sh does not scrub; the patched launcher re-arms them. Metric
-        # dial with `LARP_SPEEDOMETER=kmh`.
-        export GTA6_FP="''${LARP_FIRST_PERSON:-1}"
-        export GTA6_SPEEDO="''${LARP_SPEEDOMETER:-mph}"
+        # Park the mod switches (their table is launch-env.nix) in the bare
+        # GTA6_* names launch-linux.sh does not scrub; its copy re-arms them.
+        # First person (1) and the mph dial are ON by default; the dial's
+        # DEMO/LAYOUT/SCALE are opt-in: LARP_SPEEDOMETER_DEMO=1,
+        # LARP_SPEEDOMETER_LAYOUT=dial|man6, LARP_SPEEDOMETER_SCALE=1.25.
+        # Metric dial with `LARP_SPEEDOMETER=kmh`. Caveat: this dump binds the
+        # title's first-person toggle to no input, so the View cycle walks you
+        # into first person but nothing walks you back out -- the exit is
+        # `gta6 play LARP_FIRST_PERSON=0`.
+        ${lib.replaceStrings [ "\n" ] [ "\n    " ] launch-env.park}
         if [[ -n "$cpus" ]]; then
           exec taskset -c "$cpus" "$runner/launch-linux.sh" "$@"
         fi
@@ -653,6 +742,8 @@ writeShellApplication {
     inherit
       src
       runner-src
+      vkd3d
+      vkd3d-dlls
       deps
       ;
     description = "larp Xbox Series recompile (VIctory fork, rad ${

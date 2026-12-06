@@ -196,5 +196,12 @@ in
         lib.versionAtLeast unstable.python3Packages.uv-build.version "0.13.5"
         && lib.versionAtLeast unstable.python3Packages.certifi.version "2026.10";
     };
+
+    larp-amd-view-heap = {
+      files = [ "pkgs/gta6/larp/default.nix" ];
+      why = "larp's replacement shaders have the portable 1,000,000-view heap's slots built in, but upstream takes the larger uncapped heap when the card fits it; on RDNA3 (relic's 7900 XTX) those fixed slots then hold other views, and lighting and the ray-traced shadows read garbage. The Villain-GH patch forces the portable heap, and LARP_VIEW_HEAP=uncapped opts back out.";
+      removeWhen = "upstream larp couples its replacement shaders to the heap it actually allocates.";
+      ready = null;
+    };
   };
 }
