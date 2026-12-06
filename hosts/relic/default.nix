@@ -168,6 +168,11 @@ in
             patches = (old.patches or [ ]) ++ [ ./patches/radv-cp-dma-prefetch-sync.patch ];
           });
 
+          hardware.bluetooth = {
+            enable = true;
+            package = pkgs.bluez-experimental;
+          };
+
           # Daily jEveAssets update at 4 AM
           systemd.services.jeveassets-update = {
             description = "jEveAssets Daily Update";
