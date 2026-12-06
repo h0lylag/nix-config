@@ -13,33 +13,21 @@
 
 let
   pname = "gta6";
-  version = "0-unstable-2026-12-04";
+  version = "0-unstable-2026-12-05";
 
   # Where the game, saves and per-runner state live: relic's 970 EVO data disk,
   # so the ~240 GiB install does not fill the boot drive. GTA6_DIR overrides it.
   mount-point = "/mnt/nvme-970";
   state-dir = "${mount-point}/Games/gta6";
 
-  victory-xmem =
+  xmem =
     name: rev: hash:
-    callPackage ./victory {
+    callPackage ./xmem {
       pname = name;
       inherit version;
       src = fetchFromGitHub {
         owner = "lobomfz";
         repo = "VIctory-xmem";
-        inherit rev hash;
-      };
-    };
-
-  darner =
-    name: rev: hash:
-    callPackage ./darner {
-      pname = name;
-      inherit version;
-      src = fetchFromGitHub {
-        owner = "tyr0nsur";
-        repo = "Darner";
         inherit rev hash;
       };
     };
@@ -60,18 +48,15 @@ let
   # with GTA6_STATE (its own folder), GTA6_GAME and GTA6_SAVES (shared by
   # all runners) set. Add one here, under the name gta6 use takes.
   runners = {
-    victory-xmem =
-      victory-xmem "victory-xmem" "0fd7614bf0b5507e4d0dfb98b73cf8036b3ff641"
-        "sha256-jrCehWtBsjhD0uItP9E++BmXV7VZ6CGnv4KvtVWTwiU=";
-    victory-xmem-head =
-      victory-xmem "victory-xmem-head" "b581f7e0a8086158953a64068ba29305d5450d68"
-        "sha256-/03vmgXMduQ3rcnH1oMuuKuMXRJ8pZKvYeYqYMJPYeE=";
+    xmem =
+      xmem "xmem" "8c4e6633098326b94873f86140974306824b0cce"
+        "sha256-pP1l/rm+0vpmGh65SLzYxfsq0XWkuaUqgjERRSs7iBU=";
     # The rdna2-3 branch: RDNA 2/3 tuning (relic's 7900 XTX is RDNA 3), with a
     # larger Mesa winsys patch and a pinned RADV pipeline-cache key, so
     # winsys-only Mesa changes keep the runner's warm pipelines. Same DLL and
     # Mesa/vkd3d/wine pins as main, so only the rev, hash and build id differ.
-    victory-xmem-rdna = callPackage ./victory {
-      pname = "victory-xmem-rdna";
+    xmem-rdna = callPackage ./xmem {
+      pname = "xmem-rdna";
       inherit version;
       radvBuildId = "94a2da49204f9423889fc7107d8d604091e2688e";
       src = fetchFromGitHub {
@@ -81,12 +66,6 @@ let
         hash = "sha256-5JjgAuFL9IkyrlDwrd7Qen8/X19+maez9/bujkSUVmU=";
       };
     };
-    # Pinned to the tagged release, not the branch tip: the canonical host
-    # (git.gtahub.st) churns and is DMCA-prone, and the tags mark the builds
-    # whose darner.exe checksums upstream publishes.
-    darner =
-      darner "darner" "f3840d73d3504c30218debfbc8795b9225447317"
-        "sha256-5+et3pe8kTojU+D+VcJcyGAUPODvqidjzFF5d/AOIl0=";
     # The larp fork of VIctory, hosted on radicle: Linux/RADV/DualSense fixes
     # merged natively, and it ships its own Linux build and launch scripts,
     # so this runner only supplies what those scripts ask for. Its in-tree
@@ -96,7 +75,7 @@ let
       larp "larp" "0eb8c817e79d4029d0328bc4a335b473273b6246"
         "sha256-TJ47x4nJHELPn+FWgNLBrNAqvMw3yrU+yp4S+mq9h5Q=";
   };
-  default-runner = "victory-xmem";
+  default-runner = "xmem";
 
   runner-cases = lib.concatStrings (
     lib.mapAttrsToList (name: runner: ''

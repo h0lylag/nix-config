@@ -502,7 +502,7 @@ writeShellApplication {
         setup_prefix
         link_saves
         echo "building larp (thin-LTO release: minutes, not hours)"
-        # The build's memory cap, as the darner runner's: the release
+        # The build's memory cap: the release
         # profile links one huge unit and can eat the machine, and the
         # model server holds most of this one.
         ram=$(awk '/MemAvailable/{print int($2/1024)}' /proc/meminfo)

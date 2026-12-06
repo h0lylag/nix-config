@@ -190,8 +190,19 @@ writeShellApplication {
         ln -sfn "$e" "$runner/deps/$name"
       done
       # The title's saves, in the folder every runner shares; a runner's
-      # own saves move there when that is still empty.
-      local saves="$runner/local/data/${title-id}/saves"
+      # own saves move there when that is still empty. A dump with a
+      # different TitleId writes saves where this link never reaches, so
+      # check the hardcoded title-id against the dump's own config.
+      local saves="$runner/local/data/${title-id}/saves" cfg id
+      cfg="$GTA6_GAME/MicrosoftGame.config"
+      if [[ -f "$cfg" ]]; then
+        id=$(sed -n 's:.*<TitleId>\(.*\)</TitleId>.*:\1:p' "$cfg" | head -1 | tr -dc '[:alnum:]')
+        if [[ -n "$id" && "''${id,,}" != "${lib.toLower title-id}" ]]; then
+          printf '%s names TitleId %s, this runner links saves for %s: update title-id\n' \
+            "$cfg" "$id" "${title-id}" >&2
+          exit 1
+        fi
+      fi
       mkdir -p "''${saves%/*}"
       if [[ -d "$saves" && ! -L "$saves" ]]; then
         if [[ -n "$(ls -A "$GTA6_SAVES")" ]]; then
@@ -276,7 +287,7 @@ writeShellApplication {
         END { if (length(sizes) > 1) print cpus }'
     }
 
-    case "$1" in
+    case "''${1:-}" in
       setup)
         sync_runner
         setup_sdk
@@ -299,8 +310,10 @@ writeShellApplication {
       trainer)
         sync_runner
         # gta6master writes its log, settings and Lua scripts beside the DLL,
-        # so it runs from a writable copy, not the store link.
-        rsync -a --delete --chmod=u+w,go-w \
+        # so it runs from a writable copy, not the store link. No --delete:
+        # that would wipe those user files on every trainer run; a plain
+        # overwrite only refreshes what the pin ships.
+        rsync -a --chmod=u+w,go-w \
           ${gta6master-app}/ "$runner/local/gta6master/"
         # Injecting means talking to the game's wineserver: wine keys its
         # session socket on the prefix and the uid it runs as, and run.sh

@@ -9,14 +9,11 @@
   pkg-config,
   python3,
   wineWow64Packages,
-  # Apply VIctory's user-memory patches; Darner uses the same revision plain
-  # (its docs name it in docs/linux-proton.md, built from CI without patches).
-  patches ? true,
 }:
 
 # vkd3d-proton at the revision the runners pin, cross-built with nixpkgs'
 # MinGW stdenv (which supplies the import libraries the link step needs, e.g.
-# libdxgi). VIctory's patches ride along unless `patches = false`.
+# libdxgi), with VIctory's user-memory patches applied.
 let
   rev = "71cae091b06571e51446cf2a937f0b04c237c04d";
   inherit (pkgsCross.mingw-msvcrt-x86_64) stdenv windows;
@@ -37,17 +34,10 @@ stdenv.mkDerivation {
   # the dxil-spirv submodule; both are written against the rev setup.sh names.
   patchPhase = ''
     runHook prePatch
-    if [ -f ${victory-src}/setup.sh ]; then
-      grep -qF -- ' ${rev})' ${victory-src}/setup.sh
-    else
-      # Darner names the same revision, short, in its Linux notes.
-      grep -qF -- '${lib.substring 0 9 rev}' ${victory-src}/docs/linux-proton.md
-    fi ||
+    grep -qF -- ' ${rev})' ${victory-src}/setup.sh ||
       { echo "the runner's source no longer pins vkd3d-proton ${rev}" >&2; exit 1; }
-    ${lib.optionalString patches ''
-      patch -p1 < ${victory-src}/patches/vkd3d.patch
-      patch -p1 -d subprojects/dxil-spirv < ${victory-src}/patches/vkd3d.dxil-spirv.patch
-    ''}
+    patch -p1 < ${victory-src}/patches/vkd3d.patch
+    patch -p1 -d subprojects/dxil-spirv < ${victory-src}/patches/vkd3d.dxil-spirv.patch
     runHook postPatch
   '';
 
