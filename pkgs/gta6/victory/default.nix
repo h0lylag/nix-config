@@ -82,30 +82,10 @@ let
     hash = "sha256-Xem22fVHWg8mIuTLzojN5Gxokp2b0LvDU8cAVpl7t3E=";
   };
   # The gta6master trainer (MIT, open source): Windows loader + DLL that
-  # injects into the VIctory runner by window. Pinned release asset.
-  gta6master = fetchurl {
-    url = "https://github.com/oakboat/gta6master/releases/download/2026-11-30/gta6master-2026-11-30-x64.zip";
-    hash = "sha256-CQ21up5uJ+qYQj0aF2j0YLkeW7MCzVAi0sY38pldQjg=";
-  };
-
-  # Unzipped once, at the pin. The runner copies it to its own state dir,
-  # where the trainer may write logs and settings.
-  gta6master-app = stdenvNoCC.mkDerivation {
-    pname = "${pname}-gta6master";
-    inherit version;
-    dontUnpack = true;
-    nativeBuildInputs = [ unzip ];
-    # The zip's Chinese quick-start is named in an 8-bit codepage; skip the
-    # mojibake, keep the code, examples and licenses.
-    installPhase = ''
-      runHook preInstall
-      mkdir -p $out
-      cd $out
-      unzip -q ${gta6master} 'gta6master.exe' 'gta6master-cli.exe' 'gta6master.dll' 'examples/*' 'README.md' 'LICENSE*'
-      test -f gta6master.exe -a -f gta6master-cli.exe -a -f gta6master.dll
-      runHook postInstall
-    '';
-    meta.license = lib.licenses.mit;
+  # injects into the VIctory runner by window. Named pin, shared with the
+  # other runners; VIctory's own binary name is the one it looks for.
+  gta6master-app = callPackage ../gta6master.nix {
+    inherit pname version;
   };
 
   # Everything of the runner's deps/ except the Windows SDK, laid out where
@@ -350,12 +330,21 @@ writeShellApplication {
           exit 2
         fi
         shift
-        prog=gta6master.exe
-        case "''${1:-gui}" in
-          gui) shift || true ;;
-          list | attach | detach) prog=gta6master-cli.exe ;;
+        # Nothing asked for: attach to the game's window and inject. The CLI
+        # finds that window itself, so no PID or click list is needed here.
+        prog=gta6master-cli.exe
+        case "''${1:-attach}" in
+          attach | list | detach)
+            if [[ $# -eq 0 ]]; then
+              set -- attach
+            fi
+            ;;
+          gui)
+            prog=gta6master.exe
+            shift
+            ;;
           *)
-            printf 'trainer: [gui | list | attach PID | detach PID]\n' >&2
+            printf '%s\n' "${gta6master-app.passthru.usage}" >&2
             exit 2
             ;;
         esac

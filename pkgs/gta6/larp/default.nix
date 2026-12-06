@@ -4,6 +4,7 @@
   stdenvNoCC,
   fetchurl,
   applyPatches,
+  callPackage,
   writeShellApplication,
   coreutils,
   gawk,
@@ -14,6 +15,8 @@
   rsync,
   systemd,
   util-linux,
+  # pgrep in the trainer guard.
+  procps,
   wineWow64Packages,
   # Only its amdxc64.dll (the AMD driver bridge) is used, as a file copy,
   # like the VIctory deps do: its own wine is FHS-bound and never runs here.
@@ -95,6 +98,17 @@ let
     sha256 = "40565b4a724aadc4433fa4e010b4b23916d9b1f1baeee64e17186db94f54e608";
   };
 
+  # The gta6master trainer (MIT): a loader that injects gta6master.dll into the
+  # runner process owning the game window. larp is a VIctory fork and runs the
+  # same title dump this trainer was checked against, so the injected native
+  # runtime has the same image to hook. What differs is the runner's own file
+  # name: the loader only accepts a process image called victory.exe, which is
+  # the name play gives this build (trainer_exe, and runner-exe below).
+  gta6master-app = callPackage ../gta6master.nix {
+    inherit pname version;
+  };
+  runner-exe = gta6master-app.passthru.runner-exe;
+
   # The Proton-shaped directory launch-linux.sh wants: wine and wineserver
   # from nixpkgs (GE-Proton is an FHS build and dies at /lib/ld-linux.so.2
   # on NixOS), and DXVK's DLLs under lib/wine/dxvk/x86_64-windows where its
@@ -122,7 +136,10 @@ let
       printf 'gta6-larp (nixpkgs wine %s + DXVK)\n' "${wine.version}" > $out/version
       runHook postInstall
     '';
-    meta.license = with lib.licenses; [ bsd3 zlib ]; # wine, dxvk
+    meta.license = with lib.licenses; [
+      bsd3
+      zlib
+    ]; # wine, dxvk
   };
 
   # The DXC at the pin, laid out as build.sh installs it (stamp file and all)
@@ -232,12 +249,13 @@ writeShellApplication {
     # Copy the pinned tree in, keeping its build state and what it and the
     # launcher write into it. cache/ data/ logs/ prefix/ and bin/ are the
     # launcher's and larp's (larp's own .larp-root policy: those must not be
-    # picked up by git, and rsync would delete them every sync);
-    # options.ini is the user's tuning, game-dir.txt upstream's own.
+    # picked up by git, and rsync would delete them every sync); local/ holds
+    # the trainer (see the trainer case); options.ini is the user's tuning,
+    # game-dir.txt upstream's own.
     sync_runner() {
       mkdir -p "$runner/deps"
       rsync -a --delete --chmod=u+w,go-w \
-        --exclude /deps --exclude /target --exclude /bin \
+        --exclude /deps --exclude /target --exclude /bin --exclude /local \
         --exclude /cache --exclude /data --exclude /logs --exclude /prefix \
         --exclude /options.ini --exclude /game-dir.txt \
         ${runner-src}/ "$runner/"
@@ -306,6 +324,26 @@ writeShellApplication {
       for d in msvcp140.dll msvcp140_1.dll msvcp140_2.dll vcruntime140.dll vcruntime140_1.dll concrt140.dll; do
         [[ -f "$bin_dir/$d" || ! -f "$GTA6_GAME/$d" ]] || cp -n "$GTA6_GAME/$d" "$bin_dir/"
       done
+    }
+
+    # gta6master finds its target by process image name (it calls
+    # QueryFullProcessImageNameW and a Toolhelp pass): it injects only into a
+    # runner called victory.exe, so this runner's play always goes through that
+    # name. A hard link, not a copy: nothing can drift out of date, and the
+    # link is redone when build.sh --deploy replaces larp.exe with a new inode.
+    # Nothing in larp reads its own file name (current_exe() is only ever used
+    # for the folder it sits in), and launch-linux.sh treats larp.exe as the
+    # default EXE_PATH, which LARP_EXE replaces.
+    trainer_exe() {
+      local me="$bin_dir/larp.exe" alt="$bin_dir/${runner-exe}"
+      # Nothing to alias before the first build: launch-linux.sh has its own
+      # "larp.exe not found, run ./build.sh" for that.
+      [[ -f "$me" ]] || return
+      if [[ -e "$alt" && "$(stat -c %i "$alt")" == "$(stat -c %i "$me")" ]]; then
+        return
+      fi
+      ln -f "$me" "$alt" 2>/dev/null || cp -f "$me" "$alt"
+      printf 'linked %s to larp.exe: gta6master only injects into that name\n' "$alt"
     }
 
     # larp's launcher bootstraps the prefix itself, but the FidelityFX
@@ -403,6 +441,13 @@ writeShellApplication {
         sync_runner
         place_run_deps
         link_saves
+        # Always the trainer's name, so gta6 trainer works on any play. Before
+        # the first build there is no binary to alias, and launch-linux.sh's
+        # own default (and its "run ./build.sh" error) stands.
+        trainer_exe
+        if [[ -f "$bin_dir/${runner-exe}" ]]; then
+          export LARP_EXE="$bin_dir/${runner-exe}"
+        fi
         # launch-linux.sh owns the prefix, the vkd3d-proton and DXVK DLLs,
         # the native d3dcompiler_47 install, the DualSense direct-HID stack,
         # the netns isolation and the log. Inside its unshare -rn (-r: root
@@ -416,8 +461,73 @@ writeShellApplication {
         exec "$runner/launch-linux.sh" "$@"
         ;;
       trainer)
-        printf 'the larp runner has no trainer wiring: gta6 use victory-xmem for gta6master\n' >&2
-        exit 2
+        sync_runner
+        # Injecting means talking to the game's wineserver: wine keys its
+        # session socket on the prefix and the uid it runs as, and
+        # launch-linux.sh starts the game as uid 0 in its own netns. Ask the
+        # same question of the process table, the same way the VIctory runners
+        # do, but under bin/ (where build.sh --deploy puts the binary).
+        if ! pgrep -f "$bin_dir/[^ ]*\\.exe" >/dev/null; then
+          printf 'the game is not running: gta6 play first, then gta6 trainer\n' >&2
+          exit 2
+        fi
+        if ! pgrep -f "$bin_dir/${runner-exe}" >/dev/null; then
+          # A hand-run launch-linux.sh, which picks bin/larp.exe by default.
+          printf 'the game runs as larp.exe: gta6 play runs it as %s, the name gta6master injects into\n' "${runner-exe}" >&2
+          exit 2
+        fi
+        # gta6master writes its log, settings and Lua scripts beside the DLL,
+        # so it runs from a writable copy, not the store link. local/ is this
+        # launcher's (rsync keeps it, like bin/), so it starts out missing.
+        mkdir -p "$runner/local"
+        rsync -a --delete --chmod=u+w,go-w \
+          ${gta6master-app}/ "$runner/local/gta6master/"
+        # The trainer's menu is a Win32/D3D11 window drawn inside the game
+        # process, so that process needs a d3d11 that handshakes with the DXVK
+        # dxgi already loaded there: wine's builtin d3d11 aborts otherwise.
+        # launch-linux.sh owns the override for the game's session (its own
+        # d3d11=n,b), so unlike the VIctory runners nothing has to be written
+        # into the registry here; setup installs DXVK's d3d11.dll, and a
+        # prefix that missed it gets it now, for the next play.
+        if [[ ! -f "$prefix/system.reg" ]]; then
+          printf 'no larp prefix at %s: gta6 setup first\n' "$prefix" >&2
+          exit 2
+        fi
+        if [[ ! -f "$prefix/drive_c/windows/system32/d3d11.dll" ]]; then
+          install -m 644 "$PROTON/lib/wine/dxvk/x86_64-windows/d3d11.dll" \
+            "$prefix/drive_c/windows/system32/"
+          printf 'added DXVK d3d11.dll to the prefix: restart the game (gta6 play), then gta6 trainer\n' >&2
+          exit 2
+        fi
+        # The same wine and the same prefix the game's session uses.
+        export WINEPREFIX="$prefix" WINESERVER="$PROTON/bin/wineserver"
+        # Nothing asked for: attach to the game's window and inject. The CLI
+        # finds that window itself, so no PID or click list is needed here.
+        prog=gta6master-cli.exe
+        case "''${1:-attach}" in
+          attach | list | detach)
+            if [[ $# -eq 0 ]]; then
+              set -- attach
+            fi
+            ;;
+          gui)
+            prog=gta6master.exe
+            shift
+            ;;
+          *)
+            printf '%s\n' "${gta6master-app.passthru.usage}" >&2
+            exit 2
+            ;;
+        esac
+        # uid 0 and a private netns, as launch-linux.sh gives the game, so
+        # wine joins that session instead of starting a second wineserver on a
+        # prefix the game holds. No mount namespace: the game has none either,
+        # and the display sockets and the prefix path stay exactly as they are.
+        # the tail arg slice belongs to the inner sh, on purpose
+        # shellcheck disable=SC2016
+        exec unshare -rn \
+          sh -c 'cd "$1/local/gta6master" && exec "$2" "$3" "''${@:4}"' x \
+          "$runner" "$PROTON/bin/wine" "$prog" "$@"
         ;;
       *)
         printf 'Unknown command: %s\n' "$cmd" >&2

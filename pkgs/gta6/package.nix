@@ -153,8 +153,10 @@ let
         shaders   Prepare the game's shaders (no window while it runs).
         warm      Prepare pipelines.
         play      Start the game.
-        trainer   gta6master trainer menu (needs the game running; or
-                  trainer list|attach PID|detach PID for the CLI).
+        trainer   Attach the gta6master trainer to the running game (the
+                  CLI finds its window; press Insert in game for the menu).
+                  Subcommands: gui (the loader window), list, attach PID,
+                  detach PID.
         runners   List the runners; * marks the current one.
         use NAME  Make NAME the current runner (GTA6_RUNNER overrides it).
 
