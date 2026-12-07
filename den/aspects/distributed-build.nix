@@ -38,6 +38,26 @@ in
         trusted = true;
         keys = lib.mapAttrsToList (name: key: "${key} root@${name}") clients;
       };
+
+      # Clients send their own max-jobs and cores with each connection, so the
+      # server's settings do not limit remote builds; these limits do. Every
+      # client's nix-daemon session runs inside nix-daemon.service. Builds take
+      # idle CPU but yield to llama-swap, containers and VMs, and the memory cap
+      # leaves room for the largest CPU model plus both Windows guests.
+      nix.daemonCPUSchedPolicy = lib.mkDefault "batch";
+      systemd.services.nix-daemon.serviceConfig = {
+        CPUWeight = lib.mkDefault 20;
+        IOWeight = lib.mkDefault 20;
+        MemoryHigh = lib.mkDefault "160G";
+        MemoryMax = lib.mkDefault "180G";
+      };
+
+      # Clients have the builder fetch cached dependencies itself.
+      nix.settings = {
+        download-buffer-size = lib.mkDefault 268435456;
+        http-connections = lib.mkDefault 64;
+        max-substitution-jobs = lib.mkDefault 64;
+      };
     };
 
   den.aspects.distributed-build-client.nixos =
@@ -58,7 +78,7 @@ in
           protocol = "ssh-ng";
           sshUser = "nix-ssh";
           sshKey = "/etc/ssh/ssh_host_ed25519_key";
-          maxJobs = 16;
+          maxJobs = 32;
           speedFactor = 10;
           supportedFeatures = [
             "nixos-test"
