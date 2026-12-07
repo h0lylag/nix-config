@@ -83,8 +83,8 @@ let
     # typed-UAV patches, and ../vkd3d.nix builds that pair instead of the DLLs
     # the tree commits; no patched Mesa. Pinned to the main branch tip.
     larp =
-      larp "larp" "8892dff78221101a705fbde9779b0e72c8460a06"
-        "sha256-HD670s4joo54DJX/h6cHt5ZxfU42ToL/DRSgLI59FQc=";
+      larp "larp" "6d6153f139faaa39b147658b0af1ab2895a8be18"
+        "sha256-ukOm20idKcDMcnzSbdvqdb19pxmE6qJW4lVbpU7FNrc=";
   };
   default-runner = "xmem";
 
