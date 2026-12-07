@@ -13,89 +13,79 @@
 
 let
   pname = "gta6";
-  version = "0-unstable-2026-12-06";
+  version = "0-unstable-2026-12-07";
 
-  # Where the game, saves and per-runner state live: relic's 970 EVO data disk,
-  # so the ~240 GiB install does not fill the boot drive. GTA6_DIR overrides it.
+  # relic's 970 EVO data disk, so the ~240 GiB install stays off the boot
+  # drive. GTA6_DIR overrides it.
   mount-point = "/mnt/nvme-970";
   state-dir = "${mount-point}/Games/gta6";
 
-  # The vkd3d-proton commit both runners build, handed to each recipe: they pin
-  # the same upstream commit but patch it differently (../vkd3d.nix), and each
-  # guards the pin in its own prose -- larp's README-LINUX.md, VIctory's
-  # setup.sh -- which is why the value lives where the call is, not inside the
-  # builder. If one runner ever needs another commit, give it its own pin here;
-  # do not copy these two lines into a runner.
-  vkd3d-rev = "71cae091b06571e51446cf2a937f0b04c237c04d";
-  # fetchSubmodules source hash, so the dxil-spirv submodule commit is pinned too.
-  vkd3d-src-hash = "sha256-4EHYkhyZwrAJ52btQB//UtRTl5oNnnCpD+sNpAMMz44=";
-
-  xmem =
-    name: rev: hash:
-    callPackage ./xmem {
-      pname = name;
-      inherit version vkd3d-rev vkd3d-src-hash;
-      src = fetchFromGitHub {
-        owner = "lobomfz";
-        repo = "VIctory-xmem";
-        inherit rev hash;
+  # Two forks of the one compatibility layer, built from source for
+  # x86_64-pc-windows-msvc inside the sandbox and run under wine.
+  runner =
+    {
+      name,
+      description,
+      src,
+      cargoHash,
+    }:
+    callPackage ./runtime/runner.nix {
+      inherit name description;
+      larp = callPackage ./build/larp.nix {
+        pname = name;
+        inherit version src cargoHash;
       };
     };
 
-  larp =
-    name: rev: hash:
-    callPackage ./larp {
-      pname = name;
-      inherit version vkd3d-rev vkd3d-src-hash;
+  runners = {
+    # AMD-tuned fork. No Linux scripts of its own: it runs on the same wine
+    # recipe as larp.
+    larp-amd = runner {
+      name = "larp-amd";
+      description = "iceboerg00/larp-amd, the AMD (RDNA) fork";
+      src = fetchFromGitHub {
+        owner = "iceboerg00";
+        repo = "larp-amd";
+        rev = "52b27468d8b3126c0d89d449e978b2af69a61d94";
+        hash = "sha256-H54eK5114QHQbi4t9Odv/NuaGzMfHN2u/E5SgDGSkTA=";
+      };
+      cargoHash = "sha256-LNc7nlwogqslZaxYwbTsH+fyj5cYXCL2E8plkmIh/VQ=";
+    };
+    # larpcity's Linux/Proton release branch (release/linux-v1.2.3).
+    larp-larpcity = runner {
+      name = "larp-larpcity";
+      description = "larpcity/larp, the Linux release branch";
+      src = fetchFromGitHub {
+        owner = "larpcity";
+        repo = "larp";
+        rev = "2de66e0884542fd261ccc8bc72b45b8fe4588d33";
+        hash = "sha256-9aLJNDJ23gk2DVWeS/xHKWSYxLZaxaHHQA998ZnJxVk=";
+      };
+      cargoHash = "sha256-xl6jmXz3wlUoAWMCD4N46ARImrOtrnrRDdz4No/WUgo=";
+    };
+    # mythical-larp, hosted on radicle: the fork the earlier recipe tracked.
+    larp-myth = runner {
+      name = "larp-myth";
+      description = "mythical-larp (radicle), a fork of cnf's larp";
       src = fetchFromRadicle {
         seed = "iris.radicle.network";
         repo = "rad:z2tadPKSM3uTodtWFW6Fxwco7aksS";
-        inherit rev hash;
+        rev = "d32e38fc4046ddccf0fc43196f1c7f43db8517b3";
+        hash = "sha256-4R5BaaZp0ahwuIO0PLtxpme9e25AtyhcyxKfgA7atgg=";
       };
+      cargoHash = "sha256-KiG98dQZyGo0efAJL4g2t3aJtIdCB0EsTtURfpDF1sI=";
     };
-
-  # Each runner is a program taking setup|shaders|warm|play [VAR=value...],
-  # with GTA6_STATE (its own folder), GTA6_GAME and GTA6_SAVES (shared by
-  # all runners) set. Add one here, under the name gta6 use takes.
-  runners = {
-    xmem =
-      xmem "xmem" "8c4e6633098326b94873f86140974306824b0cce"
-        "sha256-pP1l/rm+0vpmGh65SLzYxfsq0XWkuaUqgjERRSs7iBU=";
-    # The rdna2-3 branch: RDNA 2/3 tuning (relic's 7900 XTX is RDNA 3), with a
-    # larger Mesa winsys patch and a pinned RADV pipeline-cache key, so
-    # winsys-only Mesa changes keep the runner's warm pipelines. Same DLL and
-    # Mesa/vkd3d/wine pins as main, so only the rev, hash and build id differ.
-    xmem-rdna = callPackage ./xmem {
-      pname = "xmem-rdna";
-      inherit version vkd3d-rev vkd3d-src-hash;
-      radvBuildId = "94a2da49204f9423889fc7107d8d604091e2688e";
-      src = fetchFromGitHub {
-        owner = "lobomfz";
-        repo = "VIctory-xmem";
-        rev = "6a8696d3c83568418fb4e55ccf8a786b8939979f";
-        hash = "sha256-5JjgAuFL9IkyrlDwrd7Qen8/X19+maez9/bujkSUVmU=";
-      };
-    };
-    # The larp fork of VIctory, hosted on radicle: Linux/RADV/DualSense fixes
-    # merged natively, and it ships its own Linux build and launch scripts,
-    # so this runner only supplies what those scripts ask for. Its vkd3d-proton
-    # pin is the commit its README names, patched with larp's own wave32 +
-    # typed-UAV patches, and ../vkd3d.nix builds that pair instead of the DLLs
-    # the tree commits; no patched Mesa. Pinned to the main branch tip.
-    larp =
-      larp "larp" "6d6153f139faaa39b147658b0af1ab2895a8be18"
-        "sha256-ukOm20idKcDMcnzSbdvqdb19pxmE6qJW4lVbpU7FNrc=";
   };
-  default-runner = "xmem";
+  default-runner = "larp-amd";
 
   runner-cases = lib.concatStrings (
-    lib.mapAttrsToList (name: runner: ''
-      ${name}) echo ${lib.getExe runner} ;;
+    lib.mapAttrsToList (name: r: ''
+      ${name}) echo ${lib.getExe r} ;;
     '') runners
   );
   runner-list = lib.concatStrings (
-    lib.mapAttrsToList (name: runner: ''
-      ${name}	${runner.description}
+    lib.mapAttrsToList (name: r: ''
+      ${name}	${r.description}
     '') runners
   );
 
@@ -109,10 +99,7 @@ let
       dir="''${GTA6_DIR:-${state-dir}}"
       chosen="$dir/current-runner"
 
-      # The default state dir is on a separate disk. Refuse to build a state
-      # tree on the boot drive when that disk is not mounted. Probe the mount
-      # point, not $dir: the first run creates $dir, and findmnt only resolves
-      # paths that exist.
+      # Refuse to build state on the boot drive when the data disk is absent.
       if [[ "$dir" == "${state-dir}" && "$(findmnt -T "${mount-point}" -no TARGET)" != "${mount-point}" ]]; then
         printf '%s is not mounted: mount %s or set GTA6_DIR\n' "${mount-point}" "${mount-point}" >&2
         exit 3
@@ -139,36 +126,30 @@ let
         cat <<EOF
       Usage: gta6 <command> [VAR=value...]
 
-        setup     Prepare the current runner (first run, and after it changes).
-        shaders   Prepare the game's shaders (no window while it runs).
-        warm      Prepare pipelines.
-        play      Start the game.
-        trainer   Attach the gta6master trainer to the running game (the
-                  CLI finds its window; press Insert in game for the menu).
-                  Subcommands: gui (the loader window), list, attach PID,
-                  detach PID.
+        setup     Prepare the current runner's wine prefix (first run, after updates).
+        play      Start the game. VAR=value arguments are set for the run.
+        wine ...  Run wine in the current runner's prefix.
         runners   List the runners; * marks the current one.
         use NAME  Make NAME the current runner (GTA6_RUNNER overrides it).
 
-      State lives in $dir (GTA6_DIR overrides): the game in game/, the
-      saves every runner shares in saves/, each runner's own files in
-      runners/<name>/.
+      State lives in $dir (GTA6_DIR overrides): the game in game/, saves in
+      saves/ and storage/ (shared by all runners), each runner in runners/<name>/.
       EOF
       }
 
       case "''${1:-}" in
-        setup | shaders | warm | play | trainer)
+        setup | play | wine)
           name=$(current)
           exe=$(exe_of "$name") || { printf 'No runner %s: see gta6 runners\n' "$name" >&2; exit 2; }
-          export GTA6_STATE="$dir/runners/$name" GTA6_GAME="$dir/game" GTA6_SAVES="$dir/saves"
-          mkdir -p "$GTA6_STATE" "$GTA6_SAVES"
+          export GTA6_STATE="$dir/runners/$name" GTA6_GAME="$dir/game" GTA6_SAVES="$dir/saves" GTA6_STORAGE="$dir/storage"
+          mkdir -p "$GTA6_STATE"
           exec "$exe" "$@"
           ;;
         runners)
           name=$(current)
           while IFS=$'\t' read -r n desc; do
             [[ -n "$n" ]] || continue
-            printf '%s %-16s %s\n' "$([[ $n == "$name" ]] && echo '*' || echo ' ')" "$n" "$desc"
+            printf '%s %-10s %s\n' "$([[ $n == "$name" ]] && echo '*' || echo ' ')" "$n" "$desc"
           done <<'EOF'
       ${runner-list}EOF
           ;;
@@ -196,7 +177,7 @@ let
   desktopItem = makeDesktopItem {
     name = pname;
     desktopName = "Grand Theft Auto VI";
-    genericName = "Xbox Series recompile";
+    genericName = "Xbox Series compatibility layer";
     exec = "${lib.getExe launcher} play";
     categories = [ "Game" ];
   };
@@ -211,9 +192,9 @@ symlinkJoin {
   passthru = { inherit runners; };
 
   meta = {
-    description = "Launcher for Xbox Series recompile runners of Grand Theft Auto VI";
-    homepage = "https://github.com/lobomfz/VIctory-xmem";
-    license = lib.licenses.gpl3Only;
+    description = "Launcher for the larp forks that run Grand Theft Auto VI under wine";
+    homepage = "https://github.com/larpcity/larp";
+    license = lib.licenses.gpl3Plus;
     sourceProvenance = with lib.sourceTypes; [
       fromSource
       binaryNativeCode
