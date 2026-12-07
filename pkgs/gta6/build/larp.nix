@@ -1,6 +1,7 @@
 {
   lib,
   stdenv,
+  applyPatches,
   callPackage,
   rustPlatform,
   llvmPackages,
@@ -9,9 +10,24 @@
   version,
   src,
   cargoHash,
+  patches ? [ ],
 }:
 
 let
+  # The vendored crates are checked against the tree's Cargo.lock, so the
+  # patched tree feeds both. --fuzz=0: a drifted hunk fails the build.
+  patched =
+    if patches == [ ] then
+      src
+    else
+      applyPatches {
+        inherit src patches;
+        name = "${pname}-src";
+        patchFlags = [
+          "-p1"
+          "--fuzz=0"
+        ];
+      };
   rust = callPackage ./rust-msvc.nix { };
   winsdk = callPackage ./winsdk.nix { };
   target = "x86_64-pc-windows-msvc";
@@ -32,10 +48,11 @@ let
   ];
 in
 stdenv.mkDerivation {
-  inherit pname version src;
+  inherit pname version;
+  src = patched;
 
   cargoDeps = rustPlatform.fetchCargoVendor {
-    inherit src;
+    src = patched;
     hash = cargoHash;
   };
 

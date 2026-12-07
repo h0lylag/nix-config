@@ -17,6 +17,7 @@
 let
   wine = wineWow64Packages.unstableFull;
   dlls = callPackage ./dlls.nix { };
+  kerosene = callPackage ./kerosene.nix { };
   # The TitleId in the game dump's MicrosoftGame.config; larp keeps its saves
   # and storage under it.
   title-id = "7952987A";
@@ -31,7 +32,14 @@ writeShellApplication {
     procps
     wine
   ];
-  passthru = { inherit larp dlls description; };
+  passthru = {
+    inherit
+      larp
+      dlls
+      kerosene
+      description
+      ;
+  };
 
   text = ''
     # Taken from the launcher: GTA6_STATE (this runner's folder), GTA6_GAME,
@@ -47,7 +55,7 @@ writeShellApplication {
     export WINEDEBUG="''${WINEDEBUG:-fixme-all}"
     # The trees' own launcher sets this for every run.
     export GLIBC_TUNABLES="glibc.pthread.rseq=0"
-    export WINEDLLOVERRIDES="d3d12=n,b;d3d12core=n,b;dxgi=n,b;d3d11=n,b;d3d10core=n,b;d3dcompiler_47=n,b;mmdevapi=b;winemenubuilder.exe=d"
+    export WINEDLLOVERRIDES="d3d12=n,b;d3d12core=n,b;dxgi=n,b;d3d11=n,b;d3d10core=n,b;d3dcompiler_47=n,b;xinput1_4=n,b;mmdevapi=b;winemenubuilder.exe=d"
 
     # The runner's own patched vkd3d-proton when its tree ships one, else GE's.
     vkd3d=${dlls}/vkd3d
@@ -72,6 +80,23 @@ writeShellApplication {
       done
       install_dll ${dlls}/d3dcompiler_47.dll "$sys32/d3dcompiler_47.dll"
       install_dll ${dlls}/fsr/amdxcffx64.dll "$sys32/amdxcffx64.dll"
+    }
+
+    # larp.exe loads xinput1_4.dll from its bin folder; the loader starts
+    # ViceHook from the mods folder beside bin, and Kerosene writes its
+    # settings into mods/Kerosene, so the folder is a writable copy.
+    place_kerosene() {
+      if [[ "''${GTA6_KEROSENE:-1}" == 0 ]]; then
+        rm -f "$bin/xinput1_4.dll"
+        return
+      fi
+      local mods="$GTA6_STATE/mods"
+      install_dll ${kerosene}/bin/xinput1_4.dll "$bin/xinput1_4.dll"
+      mkdir -p "$mods"
+      install_dll ${kerosene}/mods/ViceHook.dll "$mods/ViceHook.dll"
+      install_dll ${kerosene}/mods/Kerosene.asi "$mods/Kerosene.asi"
+      mkdir -p "$mods/Kerosene"
+      cp -rf --no-preserve=mode ${kerosene}/mods/Kerosene/. "$mods/Kerosene/"
     }
 
     place_larp() {
@@ -126,6 +151,7 @@ writeShellApplication {
       fi
       place_dlls
       place_larp
+      place_kerosene
       link_shared
     }
 
@@ -153,6 +179,7 @@ writeShellApplication {
       (( workers > 16 )) && workers=16
       # AMD's frame generation swap chain keeps the HUD out of the interpolation.
       export LARP_FSR_FG_PROXY="''${LARP_FSR_FG_PROXY:-1}"
+      export LARP_DISPLAY_MODE="''${LARP_DISPLAY_MODE:-borderless}"
       export LARP_DUALSENSE_ICONS="''${LARP_DUALSENSE_ICONS:-auto}"
       export LARP_DSTORAGE_WORKERS="''${LARP_DSTORAGE_WORKERS:-$workers}"
       export LARP_DSTORAGE_STAGING_MB="''${LARP_DSTORAGE_STAGING_MB:-128}"

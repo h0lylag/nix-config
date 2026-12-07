@@ -28,12 +28,18 @@ let
       description,
       src,
       cargoHash,
+      patches ? [ ],
     }:
     callPackage ./runtime/runner.nix {
       inherit name description;
       larp = callPackage ./build/larp.nix {
         pname = name;
-        inherit version src cargoHash;
+        inherit
+          version
+          src
+          cargoHash
+          patches
+          ;
       };
     };
 
@@ -42,7 +48,7 @@ let
     # recipe as larp.
     larp-amd = runner {
       name = "larp-amd";
-      description = "iceboerg00/larp-amd, the AMD (RDNA) fork";
+      description = "iceboerg00/larp-amd, the AMD fork";
       src = fetchFromGitHub {
         owner = "iceboerg00";
         repo = "larp-amd";
@@ -66,14 +72,18 @@ let
     # mythical-larp, hosted on radicle: the fork the earlier recipe tracked.
     larp-myth = runner {
       name = "larp-myth";
-      description = "mythical-larp (radicle), a fork of cnf's larp";
+      description = "mythical-larp, a fork of cnf's larp";
       src = fetchFromRadicle {
         seed = "iris.radicle.network";
         repo = "rad:z2tadPKSM3uTodtWFW6Fxwco7aksS";
         rev = "d32e38fc4046ddccf0fc43196f1c7f43db8517b3";
         hash = "sha256-4R5BaaZp0ahwuIO0PLtxpme9e25AtyhcyxKfgA7atgg=";
       };
-      cargoHash = "sha256-KiG98dQZyGo0efAJL4g2t3aJtIdCB0EsTtURfpDF1sI=";
+      cargoHash = "sha256-n/zzUzLYkoUSv0376/mK40U5E0KUIOM6DNelvY1k+oY=";
+      patches = [
+        ./patches/larp-myth-display-mode.patch
+        ./patches/larp-myth-bt-audio.patch
+      ];
     };
   };
   default-runner = "larp-amd";

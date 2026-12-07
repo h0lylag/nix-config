@@ -1,0 +1,22 @@
+--- a/crates/larp-gpu/src/host.rs
++++ b/crates/larp-gpu/src/host.rs
+@@ -13108,6 +13108,19 @@
+                 tracing::warn!(error = %e, "window: DXGI still handles Alt+Enter (its full-screen state shows nothing)");
+             }
+             SHOWN_IN.store(hwnd.0 as usize, Ordering::Release);
++            // LARP_DISPLAY_MODE=borderless|fullscreen starts the window over its monitor:
++            // the Alt+Enter the layer handles, posted to the window's own thread.
++            if matches!(
++                std::env::var("LARP_DISPLAY_MODE").unwrap_or_default().trim().to_ascii_lowercase().as_str(),
++                "borderless" | "fullscreen"
++            ) {
++                let _ = windows::Win32::UI::WindowsAndMessaging::PostMessageW(
++                    Some(hwnd),
++                    WM_SYSKEYDOWN,
++                    windows::Win32::Foundation::WPARAM(0x0D),
++                    windows::Win32::Foundation::LPARAM(1 << 29),
++                );
++            }
+             let copy = self.new_list()?;
+             copy.close();
+             tracing::info!(
