@@ -117,7 +117,7 @@
                   name: Qwen3.6-35B A3B Q4_K_XL (coagulation CPU)
                   reasoning: true
                   input: [text, image]
-                  contextWindow: 131072
+                  contextWindow: 262144
                   maxTokens: 32768
         '';
       };
