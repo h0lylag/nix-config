@@ -1,11 +1,24 @@
-# SilverBullet - markdown knowledge base served from coagulation.
+# SilverBullet 3 - markdown knowledge base served from coagulation.
 #
 # Midship terminates TLS for sb.gravemind.sh and proxies here over the tailnet.
 # SilverBullet needs HTTPS in the browser, so the LAN gets no direct HTTP port.
-{ config, ... }:
+#
+# 3.0 keeps accounts in users.json and spaces in spaces.json under the data
+# folder, and no longer reads SB_USER. The first start provisions the admin
+# account and one space ("notes") from the sops secret; afterwards accounts and
+# spaces are managed in the dashboard, and changing the secret does nothing.
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
 
 let
   port = 29493;
+  # A fresh folder: the 2.x space in /var/lib/silverbullet is left untouched.
+  dataDir = "/var/lib/silverbullet-3";
+  cfg = config.services.silverbullet;
 in
 {
   sops.secrets.silverbullet-env = {
@@ -15,14 +28,25 @@ in
 
   services.silverbullet = {
     enable = true;
+    package = pkgs.local.silverbullet;
     # The module takes one address. Listen on all of them; tailscale0 is
     # trusted and nothing else is opened.
     listenAddress = "0.0.0.0";
     listenPort = port;
-    spaceDir = "/var/lib/silverbullet";
+    spaceDir = dataDir;
     envFile = config.sops.secrets.silverbullet-env.path;
   };
 
-  # Server-side shell commands from the web UI are not needed.
-  systemd.services.silverbullet.environment.SB_SHELL_BACKEND = "off";
+  # Runs once, as the service user, with the sops env file loaded.
+  systemd.services.silverbullet.serviceConfig.ExecStartPre = lib.getExe (
+    pkgs.writeShellApplication {
+      name = "silverbullet-setup";
+      text = ''
+        if [ ! -e ${dataDir}/users.json ]; then
+          ${lib.getExe cfg.package} setup ${dataDir} \
+            --admin "$SB_ADMIN" --space notes --space-folder ${dataDir}/notes
+        fi
+      '';
+    }
+  );
 }
