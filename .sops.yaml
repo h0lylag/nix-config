@@ -73,6 +73,13 @@ creation_rules:
         - *admin
         - *host_coagulation
 
+  # SilverBullet login (dotenv format: SB_USER=user:password)
+  - path_regex: ^secrets/silverbullet\.env$
+    key_groups:
+      - age:
+        - *admin
+        - *host_coagulation
+
   # Cloudflare environment variables (.env format) shared/consumed by services
   - path_regex: ^secrets/cloudflare\.env$
     key_groups:

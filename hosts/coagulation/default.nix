@@ -41,6 +41,7 @@
             ./libvirt/default.nix
             ../../modules/mail2discord.nix
             ./services/samba.nix
+            ./services/silverbullet.nix
             ./services/smartmon-helper.nix
           ];
 
