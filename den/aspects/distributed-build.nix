@@ -10,20 +10,20 @@
 # keeps that fallback quick when the laptop is off the tailnet.
 { ... }:
 let
-  builder = {
-    hostName = "coagulation.tail97ca.ts.net";
-    hostKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICjn/gpQufYLJUPJNdXIR0t4sOUzFe5m6WkzUpbqpTgx";
-  };
+  sshKeys = import ../../ssh-keys.nix;
 
-  # Public halves of each client's /etc/ssh/ssh_host_ed25519_key. Reinstalling
-  # a client regenerates its host key, so update its entry here afterwards:
-  #   ssh-keyscan -t ed25519 <host>
+  builder.hostName = "coagulation.tail97ca.ts.net";
+
+  # Hosts allowed to build on coagulation, by the host keys in ssh-keys.nix.
+  # A key there grants nothing until its host is named here.
   clients = {
-    relic = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFnDfDzTyeVJRdrH9/AL9v1ka6fneiwWjlTolwJ5aiiK";
-    backwash = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFQkwI56Mr3mNcrEgfuSTylphTLKuIyMihMH3nHtQyF7";
-    midship = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPB9Ij0bdh4B43PUDfB2zCOSVLJogN/IL33JQmoqKB4a";
-    turf = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMVC+H+pmLkOwZJQJOzi8utW1t3ejSGdVeuBDn7r6Til";
-    warlock = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAID8RSxWGgYQtNdlxGgoxKFuF6O9hWLHksCiDj244u/Jw";
+    inherit (sshKeys.hosts)
+      relic
+      backwash
+      midship
+      turf
+      warlock
+      ;
   };
 in
 {
@@ -66,7 +66,7 @@ in
       assertions = [
         {
           assertion = clients ? ${config.networking.hostName};
-          message = "distributed-build-client: add ${config.networking.hostName}'s SSH host public key to `clients` in den/aspects/distributed-build.nix.";
+          message = "distributed-build-client: add ${config.networking.hostName}'s SSH host public key to `hosts` in ssh-keys.nix and its name to `clients` in den/aspects/distributed-build.nix.";
         }
       ];
 
@@ -92,14 +92,7 @@ in
       # them over the client's uplink.
       nix.settings.builders-use-substitutes = true;
 
-      programs.ssh.knownHosts.coagulation = {
-        hostNames = [
-          builder.hostName
-          "coagulation"
-        ];
-        publicKey = builder.hostKey;
-      };
-
+      # coagulation's host key is pinned for every host in the base aspect.
       programs.ssh.extraConfig = ''
         Host ${builder.hostName}
           ConnectTimeout 5

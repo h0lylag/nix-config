@@ -37,7 +37,7 @@ in
 
   config = {
     services.prismReleaseDeployment.ciAuthorizedKeys = [
-      "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIG9NHsBpx/YIdpCKZwAKmfQ9U2XC7LX8MZG1YAvXaByI prism-release-ci"
+      (import ../../../../ssh-keys.nix).ci.prism-release
     ];
 
     warnings = lib.optional (deployment.ciAuthorizedKeys == [ ]) ''

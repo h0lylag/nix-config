@@ -1,4 +1,7 @@
 { den, ... }:
+let
+  sshKeys = import ../../ssh-keys.nix;
+in
 {
   den.aspects.container-base.nixos =
     {
@@ -42,11 +45,13 @@
         # Containers have their own NixOS evaluation, outside Den user routing.
         imports = [ (den.lib.aspects.resolve "user" den.aspects.chris) ];
         extraGroups = [ "media" ];
-        # homelab-data-collector SSHes to each container from backwash, so the
-        # laptop key is declared for container accounts only; the Den user
-        # entity keeps its own key set for hosts.
+        # Extra keys for container accounts only; the Den user entity keeps its
+        # own key set for hosts. homelab-data-collector SSHes to each container
+        # from backwash. coagulation hosts the containers and can already enter
+        # them as root, so its key adds no reach beyond that host.
         openssh.authorizedKeys.keys = [
-          "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHsbltezi3shyqLwiPwXPaZ+t4VRGWfDevZypt7mMqMr chris@backwash"
+          sshKeys.users."chris@backwash"
+          sshKeys.users."chris@coagulation"
         ];
       };
 

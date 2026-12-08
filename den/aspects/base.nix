@@ -1,4 +1,7 @@
 { den, ... }:
+let
+  sshKeys = import ../../ssh-keys.nix;
+in
 {
   den.aspects.base.includes = [
     den.aspects.packages
@@ -89,13 +92,16 @@
       };
 
       # Root access remains host-level; Chris is declared as a Den user entity.
-      users.users = {
-        root = {
-          openssh.authorizedKeys.keys = [
-            "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMWU3a+HOcu4woQiuMoCSxrW8g916Z9P05DW8o7cGysH chris@relic"
-          ];
-        };
-      };
+      users.users.root.openssh.authorizedKeys.keys = [ sshKeys.users."chris@relic" ];
+
+      # Pin every known host key, so SSH between hosts never asks to trust one.
+      programs.ssh.knownHosts = lib.mapAttrs (name: publicKey: {
+        hostNames = [
+          name
+          "${name}.tail97ca.ts.net"
+        ];
+        inherit publicKey;
+      }) sshKeys.hosts;
 
       # Essential programs
       programs.git.enable = lib.mkDefault true;

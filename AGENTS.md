@@ -29,7 +29,7 @@
 - `coagulation` is the rackmount homelab server for ZFS storage, NixOS containers,
   a Podman runtime, and libvirt Windows guests. It is also the remote Nix builder.
 - `warlock` is an Oracle Cloud free-tier VPS.
-- backwash, midship, turf and warlock send their builds to coagulation.
+- backwash, relic, midship, turf and warlock send their builds to coagulation.
 
 ## Networking
 
@@ -66,7 +66,8 @@
   SOPS age-key setup. The SOPS age-key aspect owns the upstream SOPS module import.
   `den/aspects/distributed-build.nix` pairs coagulation's builder aspect with the
   client aspect. Clients log in as `nix-ssh` with their SSH host keys, so a new
-  client's host public key must be added there.
+  client's host public key goes in `ssh-keys.nix` and its name in that file's
+  `clients`.
   `den/aspects/llm/` runs llama-server as a router; each file in a `models/`
   subdirectory is a preset that clients select by file name. The `llm` aspect
   is relic's GPU stack (`models/gpu/`); `llm-cpu` is coagulation's CPU-only
@@ -92,6 +93,10 @@
   services, and overrides kept until upstream catches up. Each entry names its files,
   reason, and removal condition, plus a `ready` probe evaluated against the locked
   inputs where possible. It is exported as the `workarounds` flake output.
+- `ssh-keys.nix` lists every public SSH key in the flake, by owner: personal,
+  host and CI keys. It grants nothing itself; each consumer names the keys it
+  accepts. The base aspect pins all listed host keys in `programs.ssh.knownHosts`.
+  Add or rotate a key there, not at its consumer.
 - `secrets/` contains SOPS-encrypted files. Recipient and creation rules live in
   `.sops.yaml`.
 

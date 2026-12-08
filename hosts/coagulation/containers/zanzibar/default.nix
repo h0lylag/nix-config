@@ -98,9 +98,7 @@ in
             "media"
           ];
           initialPassword = "chris"; # Must be changed on first login
-          openssh.authorizedKeys.keys = [
-            "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMWU3a+HOcu4woQiuMoCSxrW8g916Z9P05DW8o7cGysH chris@relic"
-          ];
+          openssh.authorizedKeys.keys = [ (import ../../../../ssh-keys.nix).users."chris@relic" ];
         };
 
         # Explicitly add service users to media group
