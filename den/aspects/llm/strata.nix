@@ -94,6 +94,13 @@ in
       # den/aspects/omp.nix); without this the DNS-rebinding Host check answers
       # that name with 403. IP-literal clients always pass, as before.
       STRATA_ALLOWED_HOSTS = "relic.tail97ca.ts.net";
+      # Hand a well-formed call of a tool the request did not declare back as a
+      # tool call. The default returns it as text with finish_reason "stop", so
+      # the client ends the turn silently and the model, which then never sees
+      # a result, blames "empty" tool output. omp reaches MCP tools through
+      # bash shims; Qwen3.8 sometimes writes `<function=mcp__x_y>` anyway, and
+      # with this the client answers with its unknown-tool error instead.
+      STRATA_UNDECLARED_TOOL_CALLS = "call";
       # Fill the 47 GiB expert arena with O_DIRECT reads; buffered reads leave
       # a second copy of the expert files in the page cache.
       STRATA_UNBUFFERED_LOAD = "1";
