@@ -41,7 +41,13 @@ in
   # Chrome; git backs the spaces' managed revisions.
   systemd.services.silverbullet = {
     path = [ pkgs.git ];
-    environment.SB_CHROME_PATH = lib.getExe pkgs.chromium;
+    environment = {
+      SB_CHROME_PATH = lib.getExe pkgs.chromium;
+      # The service user has no home, and Chromium's crash reporter aborts at
+      # startup without a writable one ("chrome_crashpad_handler: --database
+      # is required"). Chromium puts its config and cache under it.
+      HOME = dataDir;
+    };
   };
 
   # Runs once, as the service user, with the sops env file loaded.
