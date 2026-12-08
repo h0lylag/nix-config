@@ -8,7 +8,6 @@
       [
         "gravemind.sh"
         "epc.gravemind.sh"
-        "ops.gravemind.sh"
         "prices.gravemind.sh"
         "prism.gravemind.sh"
         "prism-v1.gravemind.sh"

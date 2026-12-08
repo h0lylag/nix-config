@@ -42,8 +42,6 @@
 
     eve-price-check.url = "git+ssh://git@github.com/h0lylag/eve-price-check.git";
 
-    eve-ops-hub.url = "git+ssh://git@github.com/h0lylag/eve-ops-hub.git";
-
     prism.url = "git+ssh://git@github.com/Outback-Steakhouse-Of-Pancakes/prism.git";
 
     # ECM, built by its own flake with its pinned Rust toolchain.

@@ -168,18 +168,6 @@ in
     };
 
     ########################################
-    # ops.gravemind.sh (EVE Ops Hub)
-    ########################################
-    # The app reads the client from the rightmost X-Forwarded-For entry, which
-    # nginx appends after resolving the Cloudflare client address.
-    virtualHosts."ops.gravemind.sh" = {
-      forceSSL = true;
-      useACMEHost = "gravemind.sh";
-      extraConfig = cloudflareRealIp;
-      locations."/".proxyPass = "http://${config.services.eve-ops-hub.listenAddress}";
-    };
-
-    ########################################
     # prices.gravemind.sh (redirect -> epc.gravemind.sh)
     ########################################
     virtualHosts."prices.gravemind.sh" = {
