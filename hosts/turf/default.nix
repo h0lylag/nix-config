@@ -23,6 +23,8 @@
             enable = true;
           };
 
+          services.openssh.settings.PasswordAuthentication = false;
+
           networking.useDHCP = true;
 
           # Tailscale's recommended UDP forwarding offloads for subnet/exit-node routing.
