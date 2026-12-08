@@ -115,9 +115,15 @@ in
       # unauthenticated); Boss runs it on purpose, so the workstation hosts
       # that install it permit that exact version. Remove if the package is
       # dropped or nixpkgs ships an unflagged release.
+      #
+      # pyfa (the gaming aspect) also needs python-jose permitted; see
+      # workarounds.nix. nixpkgs.config merges with recursiveUpdate, so this
+      # list replaces the gaming aspect's instead of adding to it, and must
+      # carry that entry too. The channel's python decides its name (3.13 on
+      # stable, 3.14 on unstable), so derive it rather than pin one spelling.
       nixpkgs.config.permittedInsecurePackages = [
         "radicle-node-1.10.3"
-        "python3.14-python-jose-3.5.0"
+        pkgs.python3Packages.python-jose.name
       ];
 
       # Workstation packages

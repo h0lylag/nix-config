@@ -42,7 +42,10 @@ in
     };
 
     pyfa-python-jose = {
-      files = [ "den/aspects/gaming.nix" ];
+      files = [
+        "den/aspects/gaming.nix"
+        "den/aspects/workstation.nix"
+      ];
       why = "pyfa verifies EVE SSO tokens with python-jose 3.5.0, which nixpkgs marks insecure (CVE-2026-120459, an empty-HMAC-key bypass); pyfa checks RS256 tokens against CCP's key set.";
       removeWhen = "neither nixpkgs channel's pyfa depends on an insecure python-jose.";
       ready =
