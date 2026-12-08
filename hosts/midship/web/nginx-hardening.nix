@@ -21,6 +21,7 @@
         "img.cat"
         "jellyfin.gravemind.sh"
         "jellyseerr.gravemind.sh"
+        "sb.gravemind.sh"
         "www.gravemind.sh"
         "www.willamettemachine.com"
         "www.lambdafleet.org"

@@ -401,6 +401,19 @@ in
     };
 
     ########################################
+    # sb.gravemind.sh (SilverBullet on coagulation, over the tailnet)
+    ########################################
+    virtualHosts."sb.gravemind.sh" = {
+      forceSSL = true;
+      useACMEHost = "gravemind.sh";
+      root = "/dev/null";
+      locations."/" = {
+        proxyPass = "http://coagulation:29493";
+        proxyWebsockets = true;
+      };
+    };
+
+    ########################################
     # Redirects (www -> apex)
     ########################################
     # Redirect www.gravemind.sh -> gravemind.sh
