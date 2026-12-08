@@ -37,6 +37,13 @@ in
     envFile = config.sops.secrets.silverbullet-env.path;
   };
 
+  # The runtime API behind the MCP's `lua` and `screenshot` drives a headless
+  # Chrome; git backs the spaces' managed revisions.
+  systemd.services.silverbullet = {
+    path = [ pkgs.git ];
+    environment.SB_CHROME_PATH = lib.getExe pkgs.chromium;
+  };
+
   # Runs once, as the service user, with the sops env file loaded.
   systemd.services.silverbullet.serviceConfig.ExecStartPre = lib.getExe (
     pkgs.writeShellApplication {
