@@ -25,6 +25,7 @@ in
       #den.aspects.hexstrike
       den.aspects.llm
       den.aspects.omp
+      den.aspects.kilo
       den.aspects.distributed-build-client
     ];
 

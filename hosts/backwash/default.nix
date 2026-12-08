@@ -10,6 +10,7 @@
       den.aspects.distributed-build-client
       den.aspects.rea
       den.aspects.omp
+      den.aspects.kilo
     ];
 
     homeManager.local.omp.machineNotes = ''

@@ -31,6 +31,7 @@
     ./aspects/rea.nix
     ./aspects/hexstrike.nix
     ./aspects/llm
+    ./aspects/kilo.nix
     ./aspects/omp.nix
     ./aspects/packages.nix
     ./aspects/tailscale.nix
