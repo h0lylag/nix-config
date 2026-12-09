@@ -43,6 +43,21 @@ let
     # rest. The gfx11 default 0.55 decoded 4% slower than 0.65 on relic.
     "--set"
     "pcie-frac=0.65"
+    # Experimental Speed Projection: the shipped 480 KB control vector removes
+    # the refusal direction from every hyper-connection stream after layers
+    # 4-44, so the model declines far less (Strata's uncensoring). Cost is
+    # 0.2-0.4% per token and a small KL shift; the engine log says
+    # "control vector mode = project". Requests opt out with
+    # "experimental_speed_projection": false, the web UI has a switch, and
+    # off is token for token the stock model.
+    "--set"
+    "control-vector-scaled=${strata}/share/strata/data/experimental-speed-projection/Qwen3.8-Flash-Next-experimental-speed-projection.gguf:1.0"
+    "--set"
+    "control-vector-layer-range=4-44"
+    "--set"
+    "cvec-mode=project"
+    "--set"
+    "cvec-dir=per-layer"
     # Like llama-server, reachable only over the tailnet and unauthenticated.
     "--no-api-key"
     "--access"
