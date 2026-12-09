@@ -20,8 +20,7 @@
 
 - `backwash` is a laptop workstation; `relic` is the primary desktop and gaming
   workstation; `343-guilty-spark` is a separate mini PC workstation.
-- Six Lenovo M75q hosts share `den.aspects.m75q`. Their exact Colmena membership is
-  listed in `den/colmena.nix`.
+- Six Lenovo M75q hosts share `den.aspects.m75q`. `den/colmena.nix` tags them `m75q`.
 - `midship` is the OVH/OpenStack VPS formerly named Ascension. It is the public
   nginx/TLS edge, proxies homelab services, and runs migrated applications locally.
 - `hosts/old-midship` archives the powered-off former server and is not imported.
@@ -54,9 +53,18 @@
 - `den/packages.nix` exposes the local overlay's package set independently of
   hosts as `legacyPackages.x86_64-linux`, plus the `packages.x86_64-linux.tunarr`
   convenience output.
-- `den/colmena.nix` exports the Colmena hive for the six M75q cluster hosts,
-  excluding `343-guilty-spark`. It reuses Den host modules and nixpkgs metadata;
-  builds run through the deploying machine. The CLI lives in the workstation aspect.
+- `den/colmena.nix` exports the Colmena hive: every Den host, tagged with one role
+  (`workstation`, `server` or `m75q`) from its `roles` list, which a new host must join.
+  It imports the modules Den instantiates each host from (`denModules`, kept by
+  `den/schema.nix`; a host's `mainModule` lacks projected content) and reuses its
+  nixpkgs metadata. Each host builds its own system (`buildOnTarget`), so build
+  clients send the work to coagulation. Colmena logs in as root, whose keys in the
+  base aspect are `chris@relic` and `chris@backwash`; workstations also allow
+  `colmena apply-local`. The CLI lives in the workstation aspect.
+- The base aspect sets `system.configurationRevision` to the flake's commit, so every
+  commit changes every host's system. Workstations keep a checkout in `/etc/nixos` and
+  point `nh` at it; other hosts point `nh` at `github:h0lylag/nix-config` and keep no
+  checkout.
 - `hosts/<name>/default.nix` is an outer Den module combining the machine
   declaration, host aspect selection, and host-local NixOS configuration.
   `hosts/coagulation/containers/den.nix` selects active containers. The six M75q
@@ -139,6 +147,12 @@
 - [`comma`](https://github.com/nix-community/comma) is available on hosts through
   `den/aspects/common.nix`. Use `, <command> [args...]` to run needed one-off tools from
   nixpkgs without installing them or adding them to the configuration.
+- `scripts/deploy.sh [--on SELECTOR] [GOAL]` deploys with Colmena: by default every
+  host but coagulation, which is deployed only when selected, and last. It deploys
+  only a clean tree at `origin/main` unless given `--dirty`, skips hosts SSH cannot
+  reach, and deploys the workstation it runs on with `apply-local`.
+  `scripts/deploy.sh status` shows each host's revision against `origin/main`.
+  Run a deploy only when asked; `status` only reads.
 - `scripts/m75q.sh` handles M75q wake, discovery, deployment, and remote commands;
   `den/colmena.nix` defines the deployment hive.
 - `scripts/nix-update.sh <package>[.<subpackage>] [options...]` runs `nix-update`
@@ -186,7 +200,7 @@
 - The same run checks the Colmena hive (membership, deployment settings, and the same
   systems as Den) when `den/colmena.nix`, `den/schema.nix`, `den/default.nix`,
   `flake.nix` or `flake.lock` changes. Otherwise it checks only the deployment
-  settings of the M75q hosts it evaluates. It shows the workarounds report when
+  settings of the hosts it evaluates. It shows the workarounds report when
   `flake.lock` or `workarounds.nix` changes.
 - `--host NAME` evaluates NAME instead of the selected hosts. The result counts the
   selected hosts it skipped and names them; a run limited this way has not validated
@@ -211,7 +225,8 @@
 - For structural Den changes, write a snapshot of every host's and container's
   `system.build.toplevel.drvPath` before and after the change with
   `scripts/cfg-chk.sh --snapshot FILE` (add `--host` to limit it), then compare
-  the two with `diff -u`. Investigate ordering differences, since unchanged package
+  the two with `diff -u`. Snapshots leave out `system.configurationRevision`, so
+  two commits compare equal when only the commit differs. Investigate ordering differences, since unchanged package
   versions do not prove identical outputs.
 - Distinguish evaluation, actual builds, and user-reported runtime results.
 - For changes that merit a real system build, build the affected host without activating

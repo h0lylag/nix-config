@@ -39,11 +39,10 @@ Packages
 
 Checks that run only when their inputs change
   Colmena hive        den/colmena.nix, den/schema.nix, den/default.nix,
-                      flake.nix or flake.lock: the hive's membership (the
-                      hosts that import hosts/m75q-*), each node's deployment
-                      settings, and that each node deploys the system Den
-                      builds. Otherwise, only the deployment settings of the
-                      selected M75q hosts
+                      flake.nix or flake.lock: the hive's membership (every
+                      host), each node's deployment settings, and that each
+                      node deploys the system Den builds. Otherwise, only the
+                      deployment settings of the selected hosts
   workarounds report  flake.lock or workarounds.nix: the status of each
                       workaround, from probes evaluated against the locked
                       inputs:
@@ -62,7 +61,9 @@ Options
   --snapshot FILE   evaluate every host (or only the --host ones) and write
                     the derivation path of each host and container to FILE as
                     JSON; for a structural change, write one before and one
-                    after and compare them with diff -u
+                    after and compare them with diff -u. Host paths are taken
+                    without system.configurationRevision, which differs
+                    between any two commits
   --workarounds     only the workarounds report
   --dry-run         show what each changed path selects and which checks would
                     run, then stop; evaluates only the list of hosts
@@ -727,7 +728,7 @@ archived_hosts=(old-midship)
 
 # The M75q hosts, in attribute-name order: the hosts that import the shared
 # files hosts/m75q-*. A change to those files selects them, and the Colmena
-# hive should hold exactly them.
+# hive should tag exactly them "m75q".
 mapfile -t m75q_hosts < <(
   git grep -lE 'm75q-(hardware|disko)-common\.nix' -- hosts/ |
     awk -F/ 'NF > 2 { print $2 }' | LC_ALL=C sort -u
@@ -1236,15 +1237,11 @@ elif ((${#colmena_changed[@]})); then
 else
   colmena_why="$(join_and "${colmena_inputs[@]}") are unchanged"
 fi
-# Without the full check, the deployment settings of the selected M75q hosts:
-# host-local changes can break them too.
+# Without the full check, the deployment settings of the selected hosts, each
+# a node: host-local changes can break them too.
 settings_nodes=()
 if ((!run_colmena)); then
-  for h in "${eval_hosts[@]}"; do
-    for m in "${m75q_hosts[@]}"; do
-      if [[ $h == "$m" ]]; then settings_nodes+=("$h"); fi
-    done
-  done
+  settings_nodes=("${eval_hosts[@]}")
 fi
 if ((full)); then
   workarounds_mode=report workarounds_why="--full"
@@ -1538,6 +1535,20 @@ host_expr='system: {
     (_: container: container.config.system.build.toplevel.drvPath)
     system.config.containers;
 }'
+# A snapshot also records each host's system without its configuration
+# revision, the commit it was built from, so that snapshots of two commits
+# compare the systems rather than the commits. This evaluates each host twice.
+if [[ -n $snapshot ]]; then
+  host_expr='system: {
+  host = system.config.system.build.toplevel.drvPath;
+  snapshot = (system.extendModules {
+    modules = [ ({ lib, ... }: { system.configurationRevision = lib.mkForce null; }) ];
+  }).config.system.build.toplevel.drvPath;
+  containers = builtins.mapAttrs
+    (_: container: container.config.system.build.toplevel.drvPath)
+    system.config.containers;
+}'
+fi
 
 # Evaluates HOST, records its system derivation in den_drv and the outcome in
 # evaluated: ok, failed or killed. With "quiet", it is the Den side of a
@@ -1633,7 +1644,7 @@ if [[ -n $snapshot ]]; then
     summarize warn "snapshot not written to $snapshot, since not every host was checked"
   elif {
     for h in "${eval_hosts[@]}"; do
-      jq --arg h "$h" '{ ($h): . }' "$scratch/out/host-$h.json"
+      jq --arg h "$h" '{ ($h): { host: .snapshot, containers } }' "$scratch/out/host-$h.json"
     done | jq -S -s add >"$snapshot"
   } 2>"$scratch/logs/snapshot.log"; then
     summarize ok "snapshot of $(plural "${#eval_hosts[@]}" host) written to $snapshot"
@@ -1646,27 +1657,43 @@ fi
 
 # Evaluates to the ways a node's deployment settings differ from what the hive
 # should deploy, and with "full" also to its system derivation. Colmena reaches
-# a node by its Tailscale MagicDNS name, its host name.
-node_expr() { # full|settings
-  local drv=""
+# a node by its Tailscale MagicDNS name, its host name, and each node has one
+# role tag; scripts/deploy.sh relies on both.
+node_expr() { # full|settings m75q|other
+  local drv="" m75q=false
   if [[ $1 == full ]]; then drv="drvPath = c.system.build.toplevel.drvPath;"; fi
+  if [[ $2 == m75q ]]; then m75q=true; fi
   cat <<EOF
 node:
 let
   c = node.config;
   d = c.deployment;
   check = ok: problem: if ok then [ ] else [ problem ];
+  roles = [ "workstation" "server" "m75q" ];
+  tags = builtins.toJSON d.tags;
+  workstation = builtins.elem "workstation" d.tags;
 in
 {
   $drv
   problems =
-    check (!d.buildOnTarget) "deployment.buildOnTarget is true, not false"
+    check d.buildOnTarget "deployment.buildOnTarget is false, not true"
     ++ check (d.targetHost == c.networking.hostName) "deployment.targetHost is \${builtins.toJSON d.targetHost}, not the host's name \${builtins.toJSON c.networking.hostName}"
     ++ check (d.targetUser == "root") "deployment.targetUser is \${builtins.toJSON d.targetUser}, not \"root\""
-    ++ check (builtins.elem "m75q" d.tags) "deployment.tags lacks \"m75q\""
+    ++ check (builtins.length d.tags == 1 && builtins.elem (builtins.head d.tags) roles) "deployment.tags is \${tags}, not one of [\"workstation\"], [\"server\"] or [\"m75q\"]"
+    ++ check (builtins.elem "m75q" d.tags == $m75q) (if $m75q then "deployment.tags is \${tags}, not [\"m75q\"], though the host imports hosts/m75q-*" else "deployment.tags is \${tags}, though the host does not import hosts/m75q-*")
+    ++ check (d.allowLocalDeployment == workstation) "deployment.allowLocalDeployment is \${builtins.toJSON d.allowLocalDeployment}, though the host is \${if workstation then "" else "not "}a workstation"
     ++ check c.services.tailscale.enable "services.tailscale.enable is false";
 }
 EOF
+}
+
+# Whether NAME imports hosts/m75q-*.
+is_m75q() {
+  local m
+  for m in "${m75q_hosts[@]}"; do
+    if [[ $m == "$1" ]]; then return 0; fi
+  done
+  return 1
 }
 
 # Checks a node's deployment settings and, with "full", that it deploys the
@@ -1674,11 +1701,12 @@ EOF
 # check did not. Counts the nodes it passes in colmena_ok, and sets
 # colmena_incomplete when a node was not checked or not compared.
 check_node() { # NODE full|settings
-  local node=$1 mode=$2 t0_ms ms kb issues=() drv="" den issue why
+  local node=$1 mode=$2 t0_ms ms kb issues=() drv="" den issue why role=other
   t0_ms=$(now_ms)
+  if is_m75q "$node"; then role=m75q; fi
   local out=$scratch/out/node-$1.json log=$scratch/logs/node-$1.log
   if ! run "$node (Colmena)" "$out" "$log" \
-    "${nix_eval[@]}" --json ".#colmenaHive.nodes.\"$node\"" --apply "$(node_expr "$mode")"; then
+    "${nix_eval[@]}" --json ".#colmenaHive.nodes.\"$node\"" --apply "$(node_expr "$mode" "$role")"; then
     collect_warnings "$log" "$node (Colmena)"
     if ((killed)); then
       row warn "$node" "$elapsed" "not checked: $killed_why" "$peak_kb"
@@ -1762,11 +1790,11 @@ if ((run_colmena)); then
     collect_warnings "$nodes_log" "Colmena hive"
     mapfile -t nodes < <(jq -r '.[]' "$nodes_out")
     wait "$!" || die "cannot read the Colmena node list in $nodes_out"
-    fit "${nodes[@]}" "${m75q_hosts[@]}"
-    if [[ "${nodes[*]}" != "${m75q_hosts[*]}" ]]; then
+    fit "${nodes[@]}" "${all_hosts[@]}"
+    if [[ "${nodes[*]}" != "${all_hosts[*]}" ]]; then
       row fail "membership"
-      detail "nodes:    ${nodes[*]}" "expected: ${m75q_hosts[*]} (the hosts that import hosts/m75q-*)"
-      problem "the Colmena hive's nodes differ from the hosts that import hosts/m75q-*"
+      detail "nodes:    ${nodes[*]}" "expected: ${all_hosts[*]} (every host)"
+      problem "the Colmena hive's nodes differ from the hosts"
     fi
     drift_example=()
     for node in "${nodes[@]}"; do check_node "$node" full; done

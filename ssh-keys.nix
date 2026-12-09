@@ -31,6 +31,20 @@
     midship = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPB9Ij0bdh4B43PUDfB2zCOSVLJogN/IL33JQmoqKB4a";
     turf = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMVC+H+pmLkOwZJQJOzi8utW1t3ejSGdVeuBDn7r6Til";
     warlock = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAID8RSxWGgYQtNdlxGgoxKFuF6O9hWLHksCiDj244u/Jw";
+    "343-guilty-spark" =
+      "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAII+W3m/A8gR+rcLxuO0x8eoZMVtyBg6wNOKJ7tA0VEVy";
+    "001-shamed-instrument" =
+      "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICob/Tt7QT103oiqZtiqHaBn34D+jmtst8ViQugVmkrK";
+    "007-contrite-witness" =
+      "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBEkya3D31vLW5lltKV+6slQHmRcvw6nTt8QWvOHXayD";
+    "049-abject-testament" =
+      "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPWhHUo1+jsXw3n9MCdc30u43nFlOHfffMJ2gJIFNfa5";
+    "2401-penitent-tangent" =
+      "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIN3uke7nxHqramRoZMzSyUf73+lXyyrTx5GCu9AlSPwq";
+    "16807-abashed-eulogy" =
+      "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDY0zYnRV928dZGCmjSn5i/8cRWpy8V19feR5jHPyYIN";
+    "117649-despondent-pyre" =
+      "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIH8XL9jJoOeXpfFuh2TdU7HSFF/4Jh+gMOS5d2OvzB3r";
   };
 
   # Automation keys whose private halves live outside this flake.

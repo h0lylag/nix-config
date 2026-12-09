@@ -1,4 +1,4 @@
-{ den, ... }:
+{ inputs, den, ... }:
 let
   sshKeys = import ../../ssh-keys.nix;
 in
@@ -71,28 +71,18 @@ in
             echo "Aborted; no changes made."
           fi
         '';
-        gpnh = ''
-          cd "/etc/nixos"
-          if ! git pull origin main; then
-            echo "Git pull failed."
-            if [[ -n $(git status --porcelain) ]]; then
-              echo "Unstaged/Uncommitted changes detected."
-            fi
-            read -p "Do you want to reset --hard and force pull? [y/N] " yn
-            if [[ $yn =~ ^[Yy]$ ]]; then
-              git fetch origin main
-              git reset --hard origin/main
-            else
-              echo "Aborting."
-              return 1
-            fi
-          fi
-          nh os switch
-        '';
       };
 
       # Root access remains host-level; Chris is declared as a Den user entity.
-      users.users.root.openssh.authorizedKeys.keys = [ sshKeys.users."chris@relic" ];
+      # Colmena deploys as root from relic and backwash.
+      users.users.root.openssh.authorizedKeys.keys = [
+        sshKeys.users."chris@relic"
+        sshKeys.users."chris@backwash"
+      ];
+
+      # The commit this system was built from, for `nixos-version
+      # --configuration-revision` and `scripts/deploy.sh status`.
+      system.configurationRevision = lib.mkDefault (inputs.self.rev or inputs.self.dirtyRev or null);
 
       # Pin every known host key, so SSH between hosts never asks to trust one.
       programs.ssh.knownHosts = lib.mapAttrs (name: publicKey: {
@@ -107,12 +97,13 @@ in
       programs.git.enable = lib.mkDefault true;
       programs.nano.enable = lib.mkDefault true;
 
-      # nh - Nix helper tool
+      # nh - Nix helper tool. Hosts build what is pushed to GitHub; workstations,
+      # which keep a checkout in /etc/nixos, override this.
       programs.nh = {
         enable = lib.mkDefault true;
         clean.enable = lib.mkDefault true;
         clean.extraArgs = lib.mkDefault "--keep-since 7d --keep 5";
-        flake = lib.mkDefault "/etc/nixos";
+        flake = lib.mkDefault "github:h0lylag/nix-config";
       };
 
       # Base system packages

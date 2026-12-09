@@ -101,6 +101,28 @@ in
 
       programs.virt-manager.enable = lib.mkDefault true;
 
+      # Workstations keep a checkout of this flake to edit; other hosts build
+      # from GitHub (base aspect) and are deployed with scripts/deploy.sh.
+      programs.nh.flake = "/etc/nixos";
+      environment.shellAliases.gpnh = ''
+        cd "/etc/nixos"
+        if ! git pull origin main; then
+          echo "Git pull failed."
+          if [[ -n $(git status --porcelain) ]]; then
+            echo "Unstaged/Uncommitted changes detected."
+          fi
+          read -p "Do you want to reset --hard and force pull? [y/N] " yn
+          if [[ $yn =~ ^[Yy]$ ]]; then
+            git fetch origin main
+            git reset --hard origin/main
+          else
+            echo "Aborting."
+            return 1
+          fi
+        fi
+        nh os switch
+      '';
+
       # GnuPG agent
       services.pcscd.enable = true;
       programs.gnupg.agent = {

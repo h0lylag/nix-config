@@ -37,6 +37,12 @@
             specialArgs = (args.specialArgs or { }) // config.specialArgs;
           }
         )
+        // {
+          # The modules Den builds this host from, for the Colmena hive. The
+          # host's mainModule lacks content projected across entities, such as
+          # host aspects' user and Home Manager classes.
+          denModules = args.modules;
+        }
       );
     };
 }
