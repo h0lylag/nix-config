@@ -15,5 +15,8 @@ in
     # Harbor pins litellm, filelock, and platformdirs above the stable
     # package set's versions.
     harbor = final.unstable.callPackage ../pkgs/harbor/package.nix { };
+    # The recipe overrides the llama.cpp 1.x recipe (disabledTests, npm UI
+    # hooks), which only the unstable package set carries.
+    llama-cpp-rdna-boosts = final.unstable.callPackage ../pkgs/llama-cpp-rdna-boosts/package.nix { };
   };
 }
