@@ -21,7 +21,6 @@
             ./web/wordpress.nix
             ./web/php.nix
             ./web/nginx.nix
-            ./web/nginx-hardening.nix
             ./services/postgresql.nix
             ./services/eve-price-check.nix
             ./services/eve-public-contracts.nix
@@ -61,6 +60,10 @@
             dhcpV6Config.UseHostname = false;
           };
           services.resolved.enable = true;
+
+          # Public edge: SCTP is unused here, and nginx2root chained a kernel SCTP
+          # bug for root.
+          boot.extraModprobeConfig = "install sctp /bin/false";
 
           # The base profile supplies root/chris authorized keys and enables Tailscale.
           services.openssh.settings.PasswordAuthentication = false;
