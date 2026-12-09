@@ -77,6 +77,8 @@
 
           environment.systemPackages = with pkgs; [
             rustdesk-flutter
+            # Always build xemu from unstable nixpkgs, regardless of the host's channel.
+            unstable.xemu
           ];
 
           system.stateVersion = "26.05";

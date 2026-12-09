@@ -198,6 +198,8 @@ in
             pkgs.local.gta6
             pkgs.local.insta360-studio
             pkgs.blockbench
+            # Always build xemu from unstable nixpkgs, regardless of the host's channel.
+            pkgs.unstable.xemu
             pkgs.mumble
             pkgs.obsidian
             pkgs.unsloth-desktop
