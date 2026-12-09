@@ -224,9 +224,10 @@ probe() {
   done
 }
 
-# Why NODE was unreachable: the last line SSH printed.
+# Why NODE was unreachable: the last line SSH printed, without the carriage
+# return SSH ends some messages with.
 ssh_error() {
-  tail -n 1 "$scratch/$1.err" 2>/dev/null || :
+  tail -n 1 "$scratch/$1.err" 2>/dev/null | tr -d '\r' || :
 }
 
 # --- Status -------------------------------------------------------------------
