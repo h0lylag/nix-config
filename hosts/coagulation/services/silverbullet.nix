@@ -37,6 +37,14 @@ in
     envFile = config.sops.secrets.silverbullet-env.path;
   };
 
+  # Agents seed wiki attachments without sudo: chris may write the space
+  # folder, and folders created inside it inherit that. A+ appends POSIX ACLs
+  # recursively, so the existing subfolders are covered. Files still land owned
+  # by whoever copied them; SilverBullet only needs to read them.
+  systemd.tmpfiles.rules = [
+    "A+ ${dataDir}/notes - - - - u:chris:rwx,d:u:chris:rwx"
+  ];
+
   # The runtime API behind the MCP's `lua` and `screenshot` drives a headless
   # Chrome; git backs the spaces' managed revisions.
   systemd.services.silverbullet = {
