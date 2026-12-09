@@ -5,7 +5,14 @@
 # step. kilo.jsonc stays an ordinary writable file for what Kilo saves itself
 # at runtime, such as the selected model, and overrides this file key by key.
 # Keep stale copies of the managed settings out of kilo.jsonc, or they win.
+#
+# Kilo's AGENTS.md and PERSONALITY.md come from den/aspects/agent-instructions.nix;
+# `instructions` below lists the persona, since Kilo loads only one global
+# AGENTS.md.
+{ den, ... }:
 {
+  den.aspects.kilo.includes = [ den.aspects.agent-instructions ];
+
   den.aspects.kilo.homeManager =
     {
       config,
@@ -43,6 +50,7 @@
         mcp_tool_display = "collapsed";
         disabled_providers = [ ];
         web_search = true;
+        instructions = [ "${config.xdg.configHome}/kilo/PERSONALITY.md" ];
 
         provider = {
           strata = {

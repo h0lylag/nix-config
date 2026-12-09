@@ -29,7 +29,7 @@ in
       den.aspects.distributed-build-client
     ];
 
-    homeManager.local.omp.machineNotes = ''
+    homeManager.local.agents.machineNotes = ''
       This machine is `relic`
       - Role: Main desktop and gaming machine.
       - CPU: AMD Ryzen 9 7950X3D

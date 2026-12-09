@@ -62,6 +62,9 @@ keys:
   # Retired old-midship host system-managed key (from /var/lib/sops-nix/key.txt)
   - &host_old_midship age1fm3r2t254uv0pvqy82vsea03ey03w8l8ux9pyp7vkypdkfc76v9s8j3adf
 
+  # Backwash host system-managed key (from /var/lib/sops-nix/key.txt)
+  - &host_backwash age1ujglljp43v0m472hq0ax2j62vfmngqzl29gwmd7v5g5ta734hflsv9y0jg
+
   # Midship (formerly Ascension) host system-managed key (from /var/lib/sops-nix/key.txt)
   - &host_midship age12d49ths5y337649v4rk9t5egusafwrdsypv9k2jhjryul8m6yvcqhz9ca7
 
@@ -176,3 +179,12 @@ creation_rules:
       - age:
         - *admin
         - *host_cortana
+
+  # Assistant persona (binary format), used by Kilo and omp. Decrypted on hosts
+  # that include the persona aspect.
+  - path_regex: ^secrets/personality\.md$
+    key_groups:
+      - age:
+        - *admin
+        - *host_relic
+        - *host_backwash

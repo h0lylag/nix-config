@@ -1,20 +1,18 @@
-# OMP (can1357/oh-my-pi) system prompt append. omp reads
-# ~/.omp/agent/APPEND_SYSTEM.md as plain text and renders it after its built-in
-# instructions (discovered config; --append-system-prompt overrides it). The
-# rules here are shared by every machine that runs omp; each such host includes
-# this aspect and sets local.omp.machineNotes with its own hardware facts.
-# Hosts that never run omp (the M75q cluster, 343-guilty-spark) omit it.
+# OMP (can1357/oh-my-pi): custom model providers. Its system prompt append and
+# persona come from den/aspects/agent-instructions.nix, which this aspect
+# includes; each omp host sets local.agents.machineNotes there. Hosts that never
+# run omp (the M75q cluster, 343-guilty-spark) omit this aspect.
+{ den, ... }:
 {
-  den.aspects.omp.homeManager =
-    { config, lib, ... }:
-    {
-      # No default: an omp host that forgets its hardware facts would silently
-      # get a machine-agnostic prompt.
-      options.local.omp.machineNotes = lib.mkOption {
-        type = lib.types.str;
-        description = "Per-machine header prepended to omp's APPEND_SYSTEM.md.";
-      };
+  den.aspects.omp.includes = [ den.aspects.agent-instructions ];
 
+  den.aspects.omp.homeManager =
+    {
+      config,
+      lib,
+      ...
+    }:
+    {
       # MagicDNS name of the host running the local model servers. One name
       # works from every tailnet machine and survives IP reassignment; the
       # servers' ports are the den/aspects/llm/ ones (strata 8081, maya 8099,
@@ -120,63 +118,6 @@
                   contextWindow: 262144
                   maxTokens: 32768
         '';
-      };
-
-      config.home.file.".omp/agent/APPEND_SYSTEM.md" = {
-        # The path exists hand-written on relic, so take it over.
-        force = true;
-        text =
-          let
-            # The machine the LLM servers live on, as a bare name matching the
-            # backticks in each host's machineNotes.
-            modelMachine = lib.head (lib.splitString "." config.local.omp.llmHost);
-          in
-          lib.concatStringsSep "\n" (
-            lib.filter (s: s != "") [
-              config.local.omp.machineNotes
-              ''
-                ## Local model constraints
-
-                - The LLM model servers run on `${modelMachine}`. If you are
-                  working on `${modelMachine}`, be careful: the model holds most
-                  of the machine's memory with swap off, and big builds, parallel
-                  agent sessions, or a second model can stall inference or crash
-                  the machine. Check free memory before any build; caps bigger
-                  than free memory protect nothing.
-                - The models serve one conversation at a time, tailnet-wide; other
-                  clients queue. Never fan out subagents or parallel sessions.
-                - Switching `${modelMachine}`'s configuration can restart the model
-                  and end your turn: run the switch detached, logging to a file.
-
-                ## Nix
-
-                - The NixOS system configuration lives in `/etc/nixos`. When doing work
-                  there, read `/etc/nixos/AGENTS.md` first and follow it.
-                - For any Nix or NixOS work, load the `nix` skill first and follow it. It
-                  covers option and package lookups, the local flake fallbacks, and the
-                  validate-and-report workflow; it also points to the `den` skill.
-
-                ## Git
-
-                - Leave commits to the user. Never push to any remote unless the user explicitly requests it.
-                  Each push needs its own request: a yes to one push does not cover later ones.
-                - Suggest an appropriate commit message when changes are ready.
-                  - Use a concise Conventional Commit summary with bullets for notable changes when useful.
-                  - Do not include validation, test results, linting, formatting, or other verification status.
-                  - Do not include co-attribution.
-
-                ## GitHub
-
-                - All GitHub API work goes through the `gh` CLI, never curl or an
-                  MCP. Filter with `--jq`; fetch file contents with
-                  `-H "Accept: application/vnd.github.raw+json" repos/o/r/contents/<path>?ref=<rev>`.
-                - Two traps: search needs `-X GET` (fields otherwise force POST),
-                  and `--paginate --slurp` already returns one JSON array — pipe to
-                  plain `jq '[.[].data...]'`, never `jq -s`.
-              ''
-            ]
-          )
-          + "\n";
       };
     };
 }

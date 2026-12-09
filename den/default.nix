@@ -32,6 +32,7 @@
     ./aspects/hexstrike.nix
     ./aspects/llm
     ./aspects/kilo.nix
+    ./aspects/agent-instructions.nix
     ./aspects/omp.nix
     ./aspects/packages.nix
     ./aspects/tailscale.nix

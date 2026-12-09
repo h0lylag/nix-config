@@ -13,7 +13,7 @@
       den.aspects.kilo
     ];
 
-    homeManager.local.omp.machineNotes = ''
+    homeManager.local.agents.machineNotes = ''
       This machine is `backwash`
       - Role: Laptop
       - CPU: AMD Ryzen 5 PRO 8640HS
