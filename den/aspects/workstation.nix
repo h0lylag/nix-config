@@ -182,7 +182,9 @@ in
         }))
         inputs.llm-agents.packages.${pkgs.stdenv.hostPlatform.system}.claude-code
         inputs.llm-agents.packages.${pkgs.stdenv.hostPlatform.system}.claude-desktop
-        radicle-node
+        # Built from source, since it is not cached; skip its tests to save
+        # build time. See workarounds.nix (radicle-node-no-check).
+        (radicle-node.overrideAttrs { doCheck = false; })
       ];
     };
 }

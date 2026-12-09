@@ -58,6 +58,15 @@ in
         ) unstable.pyfa.propagatedBuildInputs);
     };
 
+    radicle-node-no-check = {
+      files = [ "den/aspects/workstation.nix" ];
+      why = "nixpkgs marks radicle-node insecure, so cache.nixos.org has no build and the workstation hosts build it from source; its test suite passes but adds about 3.5 minutes to each build.";
+      removeWhen = "neither nixpkgs channel marks radicle-node insecure: Hydra then caches it, and the override would force a local build instead.";
+      ready =
+        (stable.radicle-node.meta.knownVulnerabilities or [ ]) == [ ]
+        && (unstable.radicle-node.meta.knownVulnerabilities or [ ]) == [ ];
+    };
+
     prism-python-jose = {
       files = [ "hosts/coagulation/containers/5teak/default.nix" ];
       why = "prism-django's django-esi depends on python-jose 3.5.0, which nixpkgs marks insecure (CVE-2026-120459); Prism's ESI client uses JWS, not the vulnerable HMAC path.";
