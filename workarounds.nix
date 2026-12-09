@@ -1,6 +1,7 @@
 # Temporary workarounds that should go away once upstream catches up.
-# scripts/check-workarounds.sh (run by scripts/check-config.sh) reports their
-# status against the locked inputs, so a status changes after an input update.
+# scripts/cfg-chk.sh reports their status against the locked inputs, so a
+# status changes after an input update: when flake.lock or this file changes,
+# with --full, or alone with --workarounds.
 #
 # `ready` is true when the removal condition looks met, false while it is not,
 # and null when only a manual check can tell. A version-change probe means the

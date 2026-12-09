@@ -129,6 +129,10 @@
 - Do not hand-edit encrypted secret payloads or commit plaintext credentials. Use
   `sops secrets/<file>` and update `.sops.yaml`/recipient keys when necessary.
 - Change `flake.lock` only when intentionally updating flake inputs.
+- Files under `hosts/<name>/` configure only that host: they define its own aspect and
+  include shared ones, but never add to a shared aspect. Shared configuration belongs in
+  `den/aspects/`. `scripts/cfg-chk.sh` relies on this to choose the hosts a change
+  can affect.
 
 ## Tooling
 
@@ -162,23 +166,53 @@
 
 ## Validation
 
-- For Nix changes, run `scripts/check-config.sh`. It checks changed-file formatting,
-  runs `nix flake check --no-build --no-write-lock-file`, evaluates every host and
-  nested container derivation, and verifies Colmena membership, deployment settings,
-  and derivation equality with Den hosts. Diagnostics go to stderr; stdout contains
-  a JSON derivation snapshot. Formatting defaults to changes relative to `HEAD`;
-  pass another base ref to include committed changes. New imported Nix files must
-  be visible to Git (for example, with `git add --intent-to-add`).
-- `scripts/check-config.sh` ends by running `scripts/check-workarounds.sh`, which
-  also runs on its own. It prints each workaround's status and fails when an entry
-  lists a missing file. Probes read the locked inputs, so review the list after
-  updating flake inputs: remove workarounds marked `ready` once they are confirmed
+- For Nix changes, run `scripts/cfg-chk.sh`. It runs nixfmt on the changed Nix
+  files and evaluates, without building, every host, container and local package the
+  changed paths can affect: a path under `hosts/<name>/` selects that host;
+  `hosts/m75q-*` the hosts that import those files; `pkgs/<name>/` every host and
+  `pkgs.local.<name>`; `scripts/`, `.agents/`, top-level docs and dotfiles, and
+  `hosts/old-midship/` nothing; any other path every host. `--dry-run` shows that
+  choice without evaluating. Changed paths are the staged, unstaged and untracked
+  changes since `HEAD`; `--base REF` compares against REF instead, which adds the
+  commits after it.
+- Nix sees only tracked files, so an untracked file selects nothing. The run warns
+  about new files Nix would read and prints the `git add --intent-to-add` command
+  for them; run it, then check again.
+- A host directory with a `default.nix` that `den/default.nix` does not import fails
+  the run. When a host is retired but kept, as `hosts/old-midship` is, add it to
+  `archived_hosts` in `scripts/cfg-chk.sh`.
+- `flake.lock` must lock every input `flake.nix` declares; a run never writes the
+  lock file, and an unlocked input fails it.
+- The same run checks the Colmena hive (membership, deployment settings, and the same
+  systems as Den) when `den/colmena.nix`, `den/schema.nix`, `den/default.nix`,
+  `flake.nix` or `flake.lock` changes. Otherwise it checks only the deployment
+  settings of the M75q hosts it evaluates. It shows the workarounds report when
+  `flake.lock` or `workarounds.nix` changes.
+- `--host NAME` evaluates NAME instead of the selected hosts. The result counts the
+  selected hosts it skipped and names them; a run limited this way has not validated
+  those hosts.
+- Read the result block at the end of its output: the result (`OK`, `FAILED` or
+  `INCOMPLETE`), then what failed, what was not checked, what passed and what did not
+  run, so claim only the checks that ran. Piped output is plain text with `ok`, `FAIL`,
+  `warn` and `skip` markers, and each Nix error is cut to its root cause. A failed run
+  keeps the full Nix logs in the directory it names. Warnings do not fail a run, but
+  report new ones. `--json` prints the same results as one JSON document.
+- Each Nix process can need several GB; rows show each one's peak memory. With
+  `--memory-max SIZE`, or `CFG_CHK_MEMORY_MAX` in the environment, each process runs
+  in its own systemd scope with that limit, so the machine stays responsive. A process
+  that reaches the limit is stopped and its check is reported as not checked. If no check
+  failed, the run ends `INCOMPLETE` with exit status 3. That is neither a pass nor a fault
+  in the configuration: say what was not checked, and do not count it as validated.
+- After updating flake inputs, run `scripts/cfg-chk.sh --full`: every host, every
+  local package, the Colmena hive, `nix flake check` and the workarounds report. The
+  report shows each workaround's status against the locked inputs; `--workarounds`
+  shows only the report. Remove workarounds marked `ready` once they are confirmed
   unnecessary, or update their probes.
-- For structural Den changes, compare snapshots from before and after the change.
-  Inspect full `system.build.toplevel.drvPath` values for affected hosts and nested
-  containers; the flake check alone may not force nested evaluation. Investigate
-  ordering differences, since unchanged package versions do not prove identical
-  outputs.
+- For structural Den changes, write a snapshot of every host's and container's
+  `system.build.toplevel.drvPath` before and after the change with
+  `scripts/cfg-chk.sh --snapshot FILE` (add `--host` to limit it), then compare
+  the two with `diff -u`. Investigate ordering differences, since unchanged package
+  versions do not prove identical outputs.
 - Distinguish evaluation, actual builds, and user-reported runtime results.
 - For changes that merit a real system build, build the affected host without activating
   it:
