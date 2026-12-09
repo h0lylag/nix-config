@@ -52,6 +52,15 @@
             models."qwen3.8-flash-next-iq3_s" = {
               name = "qwen3.8-flash-next-iq3_s";
               reasoning = true;
+              # Strata serves a CPU vision reader (--vision cpu); without this
+              # kilo treats the model as text-only and never sends images.
+              modalities = {
+                input = [
+                  "text"
+                  "image"
+                ];
+                output = [ "text" ];
+              };
               limit = {
                 context = 262144;
                 output = 49152;
