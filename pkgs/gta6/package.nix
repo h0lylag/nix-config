@@ -13,7 +13,7 @@
 
 let
   pname = "gta6";
-  version = "0-unstable-2026-12-07";
+  version = "0-unstable-2026-12-10";
 
   # relic's 970 EVO data disk, so the ~240 GiB install stays off the boot
   # drive. GTA6_DIR overrides it.
@@ -44,49 +44,39 @@ let
     };
 
   runners = {
-    # AMD-tuned fork. No Linux scripts of its own: it runs on the same wine
-    # recipe as larp.
-    larp-amd = runner {
-      name = "larp-amd";
-      description = "iceboerg00/larp-amd, the AMD fork";
-      src = fetchFromGitHub {
-        owner = "iceboerg00";
-        repo = "larp-amd";
-        rev = "52b27468d8b3126c0d89d449e978b2af69a61d94";
-        hash = "sha256-H54eK5114QHQbi4t9Odv/NuaGzMfHN2u/E5SgDGSkTA=";
+    # freaky-larp (the AMD-tuned larp-xmem fork), pinned at the 2.1.1 tag.
+    # It carries its own LARP_DISPLAY_MODE and Bluetooth pad-audio code, so
+    # it needs neither of larp-myth's local patches.
+    larp-freaky = runner {
+      name = "larp-freaky";
+      description = "freaky-larp, the AMD fork of larp-xmem";
+      src = fetchFromRadicle {
+        seed = "iris.radicle.network";
+        repo = "rad:zfCC16ULoXf9UTDB7QqQah7fx6pu";
+        rev = "1d40a7e0197b6ce044f0da4da103d40dd196bf24";
+        hash = "sha256-77j6FtK0PkouLb/B6Xeon7AwelzjMmRUfc9JTrinJe8=";
       };
-      cargoHash = "sha256-LNc7nlwogqslZaxYwbTsH+fyj5cYXCL2E8plkmIh/VQ=";
-    };
-    # larpcity's Linux/Proton release branch (release/linux-v1.2.3).
-    larp-larpcity = runner {
-      name = "larp-larpcity";
-      description = "larpcity/larp, the Linux release branch";
-      src = fetchFromGitHub {
-        owner = "larpcity";
-        repo = "larp";
-        rev = "2de66e0884542fd261ccc8bc72b45b8fe4588d33";
-        hash = "sha256-9aLJNDJ23gk2DVWeS/xHKWSYxLZaxaHHQA998ZnJxVk=";
-      };
-      cargoHash = "sha256-xl6jmXz3wlUoAWMCD4N46ARImrOtrnrRDdz4No/WUgo=";
+      cargoHash = "sha256-SyyBYXUX38+ozsPyY3MqJ5Bt6mBg2pVgWSbyKj0u+JM=";
     };
     # mythical-larp, hosted on radicle: the fork the earlier recipe tracked.
+    # Upstream merged the Bluetooth pad-audio work, so only the startup
+    # display-mode patch is ours still; it applies to this rev at an offset.
     larp-myth = runner {
       name = "larp-myth";
       description = "mythical-larp, a fork of cnf's larp";
       src = fetchFromRadicle {
         seed = "iris.radicle.network";
         repo = "rad:z2tadPKSM3uTodtWFW6Fxwco7aksS";
-        rev = "d32e38fc4046ddccf0fc43196f1c7f43db8517b3";
-        hash = "sha256-4R5BaaZp0ahwuIO0PLtxpme9e25AtyhcyxKfgA7atgg=";
+        rev = "347fda1a326bbd325492abe4990d362fa9103927";
+        hash = "sha256-RYxVSlUmV/2TLo9LRNhfWGll1YlhDlOQVoZ29Cktdng=";
       };
-      cargoHash = "sha256-n/zzUzLYkoUSv0376/mK40U5E0KUIOM6DNelvY1k+oY=";
+      cargoHash = "sha256-j67viKimFkrLSAZ6x/99Z8yM/KsoIgagLBFRZ5ob/Rc=";
       patches = [
         ./patches/larp-myth-display-mode.patch
-        ./patches/larp-myth-bt-audio.patch
       ];
     };
   };
-  default-runner = "larp-amd";
+  default-runner = "larp-freaky";
 
   runner-cases = lib.concatStrings (
     lib.mapAttrsToList (name: r: ''
