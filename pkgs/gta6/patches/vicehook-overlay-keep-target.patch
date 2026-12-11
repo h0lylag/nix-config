@@ -1,0 +1,85 @@
+--- a/src/overlay.cpp
++++ b/src/overlay.cpp
+@@ -90,21 +90,44 @@
+     return wcscmp(cls, L"ConsoleWindowClass") == 0 || wcscmp(cls, L"ViceHookOverlay") == 0;
+ }
+ 
++bool overlayClass(HWND h) {
++    wchar_t cls[64] = {};
++    GetClassNameW(h, cls, 64);
++    return wcscmp(cls, L"ViceHookOverlay") == 0;
++}
++
+ // The window to draw over right now: the one in front, if it is one of this process's. While a small window of
+ // ours (a dialog) is in front, the last one stays. Null, with the reason, when nothing of ours is in front.
+-HWND pickTarget(HWND last, Why* why) {
++HWND pickTarget(HWND last, HWND seen, Why* why) {
++    // Under Xwayland the compositor activates the overlay itself when it is mapped, and in between reports no
++    // active window, although the game keeps input focus. Hiding on either answer unmaps the overlay, focus goes
++    // back to the game, the overlay is shown again and activated again: the menu blinks. On those two answers
++    // the window being covered stays, or the last one these checks accepted (seen) when the first menu lands on
++    // one of them. ViceHook's console in front still hides the overlay.
++    auto alive = [](HWND h) { return h && IsWindow(h) && IsWindowVisible(h) && !IsIconic(h); };
++    auto keep = [&]() -> HWND { return alive(last) ? last : alive(seen) ? seen : nullptr; };
+     HWND fg = GetForegroundWindow();
+-    if (!fg) { *why = Why::NoForeground; return nullptr; }
++    if (!fg) {
++        if (HWND k = keep()) { *why = Why::Ok; return k; }
++        *why = Why::NoForeground;
++        return nullptr;
++    }
+     DWORD pid = 0;
+     GetWindowThreadProcessId(fg, &pid);
+     if (pid != GetCurrentProcessId()) { *why = Why::OtherProcess; return nullptr; }
+-    if (ownClass(fg)) { *why = Why::OwnWindow; return nullptr; }
++    if (ownClass(fg)) {
++        if (overlayClass(fg)) {
++            if (HWND k = keep()) { *why = Why::Ok; return k; }
++        }
++        *why = Why::OwnWindow;
++        return nullptr;
++    }
+     if (!IsWindowVisible(fg)) { *why = Why::Hidden; return nullptr; }
+     if (IsIconic(fg)) { *why = Why::Minimized; return nullptr; }
+     RECT cr{};
+     GetClientRect(fg, &cr);
+     if (cr.right < 320 || cr.bottom < 180) {
+-        if (last && IsWindow(last) && IsWindowVisible(last) && !IsIconic(last)) { *why = Why::Ok; return last; }
++        if (alive(last)) { *why = Why::Ok; return last; }
+         *why = Why::Small;
+         return nullptr;
+     }
+@@ -322,7 +345,7 @@
+     bool shown = false;
+     std::vector<Item> items;
+     Why lastWhy = Why::Ok;
+-    HWND lastFg = nullptr, placedOn = nullptr;
++    HWND lastFg = nullptr, placedOn = nullptr, seen = nullptr;
+     POINT placedAt{-32768, -32768};
+     int placedW = 0, placedH = 0, placedLogs = 0, routineLogs = 0, oddLogs = 0, failures = 0;
+     ULONGLONG raisedAt = 0;
+@@ -343,9 +366,11 @@
+         const ULONGLONG now = GetTickCount64();
+         if (items.empty()) lastWhy = Why::Ok;  // the next time a menu can't be seen, say why again
+ 
++        // The window the checks accept, noted on every pass, a menu or not.
++        if (Why w; HWND fg = pickTarget(nullptr, nullptr, &w)) seen = fg;
+         // Which window to cover, decided every time.
+         Why why = Why::NothingToDraw;
+-        HWND want = items.empty() ? nullptr : pickTarget(target, &why);
++        HWND want = items.empty() ? nullptr : pickTarget(target, seen, &why);
+         if (!want) {
+             if (shown) ShowWindow(overlay, SW_HIDE);
+             shown = false;
+--- a/src/core.cpp
++++ b/src/core.cpp
+@@ -765,7 +765,8 @@
+     g_dir = path;
+     g_dir.resize(g_dir.find_last_of(L"\\/"));
+     g_log = _wfsopen((g_dir + L"\\ViceHook.log").c_str(), L"w", _SH_DENYNO);  // readable while the game runs
+-    vhLog("ViceHook %d.%d.%d", kHookVersion >> 16, (kHookVersion >> 8) & 0xFF, kHookVersion & 0xFF);
++    vhLog("ViceHook %d.%d.%d (nix build: the overlay keeps its window under Xwayland)",
++            kHookVersion >> 16, (kHookVersion >> 8) & 0xFF, kHookVersion & 0xFF);
+     if (HANDLE t = CreateThread(nullptr, 0, start, nullptr, 0, nullptr)) CloseHandle(t);
+     return TRUE;
+ }

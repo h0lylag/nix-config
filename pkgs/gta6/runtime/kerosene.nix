@@ -7,8 +7,9 @@
 
 # Kerosene's larp zip, unpacked: bin/xinput1_4.dll (the loader larp.exe picks
 # up from its bin folder), mods/ (ViceHook, the menu and its data) and
-# sdl3/SDL3.dll, which upstream installs into larp's bin folder only when the
-# layer has none of its own.
+# sdl3/SDL3.dll, which upstream offers to larp builds with no pad backend of
+# their own. Both our trees read PlayStation pads themselves, so the runner
+# recipe installs it only for GTA6_SDL3=1.
 stdenvNoCC.mkDerivation rec {
   pname = "kerosene";
   version = "0.10.2-alpha";

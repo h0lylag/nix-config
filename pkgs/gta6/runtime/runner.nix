@@ -12,6 +12,8 @@
   name,
   larp,
   description,
+  # Our ViceHook build, placed under Kerosene's menu by default.
+  vicehook,
 }:
 
 let
@@ -37,6 +39,7 @@ writeShellApplication {
       larp
       dlls
       kerosene
+      vicehook
       description
       ;
   };
@@ -65,6 +68,14 @@ writeShellApplication {
       patched_vkd3d=true
     fi
 
+    # Whether the tree carries DualSense icon art and reads LARP_DUALSENSE_ICONS
+    # (mythical-larp's prompt path). A tree that redraws PlayStation prompts
+    # itself (freaky-larp) has neither, so its environment stays clean.
+    dualsense_icons=false
+    if [[ -d ${larp}/share/larp/dualsense-icons ]]; then
+      dualsense_icons=true
+    fi
+
     winpath() { printf 'Z:%s' "''${1//\//\\}"; }
 
     install_dll() {
@@ -85,25 +96,43 @@ writeShellApplication {
     # larp.exe loads xinput1_4.dll from its bin folder; the loader starts
     # ViceHook from the mods folder beside bin, and Kerosene writes its
     # settings into mods/Kerosene, so the folder is a writable copy.
+    # The default ViceHook is our build (build/vicehook.nix), which keeps the
+    # overlay up while Xwayland reports it, or nothing, as the active window.
+    # GTA6_VICEHOOK_UPSTREAM=1 places Kerosene's own build instead. The menu
+    # itself and its data always come from Kerosene's zip.
     place_kerosene() {
       if [[ "''${GTA6_KEROSENE:-1}" == 0 ]]; then
         rm -f "$bin/xinput1_4.dll"
         return
       fi
+      local vh=${vicehook}
+      if [[ "''${GTA6_VICEHOOK_UPSTREAM:-}" == 1 ]]; then
+        vh=${kerosene}
+      fi
       local mods="$GTA6_STATE/mods"
-      install_dll ${kerosene}/bin/xinput1_4.dll "$bin/xinput1_4.dll"
+      install_dll "$vh/bin/xinput1_4.dll" "$bin/xinput1_4.dll"
       mkdir -p "$mods"
-      install_dll ${kerosene}/mods/ViceHook.dll "$mods/ViceHook.dll"
+      install_dll "$vh/mods/ViceHook.dll" "$mods/ViceHook.dll"
       install_dll ${kerosene}/mods/Kerosene.asi "$mods/Kerosene.asi"
       mkdir -p "$mods/Kerosene"
       cp -rf --no-preserve=mode ${kerosene}/mods/Kerosene/. "$mods/Kerosene/"
     }
 
-    # larp.exe reads PlayStation and Switch pads through SDL3.dll, loaded at run
-    # time from its own folder (or LARP_SDL_PATH). Kerosene's zip carries SDL 3
-    # for builds that lack one; like its installer, a layer's own copy is never
-    # replaced.
+    # Kerosene's zip carries SDL 3 for larp builds with no pad backend of their
+    # own: larp.exe would load SDL3.dll at run time from its own folder (or
+    # LARP_SDL_PATH). Both our trees read PlayStation pads themselves, and
+    # freaky is explicit that an SDL3.dll beside larp.exe replaces its own HID
+    # reader, which is what feeds the adaptive triggers and the light bar. So it
+    # is off unless asked for.
     place_sdl3() {
+      if [[ "''${GTA6_SDL3:-0}" != 1 ]]; then
+        # Take back our own copy, so an older run that installed it does not keep
+        # SDL as the pad source. A layer's own SDL3.dll is never touched.
+        if cmp -s ${kerosene}/sdl3/SDL3.dll "$bin/SDL3.dll" 2>/dev/null; then
+          rm -f "$bin/SDL3.dll"
+        fi
+        return
+      fi
       if [[ -f ${kerosene}/sdl3/SDL3.dll && ! -f "$bin/SDL3.dll" ]]; then
         install_dll ${kerosene}/sdl3/SDL3.dll "$bin/SDL3.dll"
       fi
@@ -147,7 +176,7 @@ writeShellApplication {
         fi
         ln -sfn "$shared" "$own"
       done
-      if [[ -d ${larp}/share/larp/dualsense-icons ]]; then
+      if $dualsense_icons; then
         mkdir -p "$data/dualsense-icons"
         cp -rn --no-preserve=mode ${larp}/share/larp/dualsense-icons/. "$data/dualsense-icons/"
       fi
@@ -191,7 +220,9 @@ writeShellApplication {
       # AMD's frame generation swap chain keeps the HUD out of the interpolation.
       export LARP_FSR_FG_PROXY="''${LARP_FSR_FG_PROXY:-1}"
       export LARP_DISPLAY_MODE="''${LARP_DISPLAY_MODE:-borderless}"
-      export LARP_DUALSENSE_ICONS="''${LARP_DUALSENSE_ICONS:-auto}"
+      if $dualsense_icons; then
+        export LARP_DUALSENSE_ICONS="''${LARP_DUALSENSE_ICONS:-auto}"
+      fi
       export LARP_DSTORAGE_WORKERS="''${LARP_DSTORAGE_WORKERS:-$workers}"
       export LARP_DSTORAGE_STAGING_MB="''${LARP_DSTORAGE_STAGING_MB:-128}"
       export LARP_DSTORAGE_CACHE_GB="''${LARP_DSTORAGE_CACHE_GB:-64}"

@@ -20,6 +20,9 @@ let
   mount-point = "/mnt/nvme-970";
   state-dir = "${mount-point}/Games/gta6";
 
+  # Our ViceHook build, placed under Kerosene's menu by default.
+  vicehook = callPackage ./build/vicehook.nix { };
+
   # Two forks of the one compatibility layer, built from source for
   # x86_64-pc-windows-msvc inside the sandbox and run under wine.
   runner =
@@ -31,7 +34,7 @@ let
       patches ? [ ],
     }:
     callPackage ./runtime/runner.nix {
-      inherit name description;
+      inherit name description vicehook;
       larp = callPackage ./build/larp.nix {
         pname = name;
         inherit
@@ -189,7 +192,7 @@ symlinkJoin {
     desktopItem
   ];
 
-  passthru = { inherit runners; };
+  passthru = { inherit runners vicehook; };
 
   meta = {
     description = "Launcher for the larp forks that run Grand Theft Auto VI under wine";
