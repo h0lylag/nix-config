@@ -94,6 +94,7 @@ in
         inputs.set-desto.packages.${pkgs.stdenv.hostPlatform.system}.default
         chiaki-ng
         unstable.recomplauncher
+        xdvdfs-cli
       ];
     };
 }
