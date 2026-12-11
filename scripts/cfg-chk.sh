@@ -68,7 +68,7 @@ Options
   --dry-run         show what each changed path selects and which checks would
                     run, then stop; evaluates only the list of hosts
   --memory-max SIZE give each Nix process at most SIZE of memory and no swap,
-                    such as 4G or 50% (of RAM); none turns the limit off.
+                    such as 6G or 50% (of RAM); none turns the limit off.
                     The default comes from CFG_CHK_MEMORY_MAX, if set
                     and not empty
   --json            print one JSON document on stdout instead of the report
