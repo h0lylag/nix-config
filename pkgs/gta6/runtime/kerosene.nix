@@ -6,14 +6,16 @@
 }:
 
 # Kerosene's larp zip, unpacked: bin/xinput1_4.dll (the loader larp.exe picks
-# up from its bin folder) and mods/ (ViceHook, the menu and its data).
+# up from its bin folder), mods/ (ViceHook, the menu and its data) and
+# sdl3/SDL3.dll, which upstream installs into larp's bin folder only when the
+# layer has none of its own.
 stdenvNoCC.mkDerivation rec {
   pname = "kerosene";
-  version = "0.9.1-alpha";
+  version = "0.10.2-alpha";
 
   src = fetchurl {
     url = "https://github.com/ACDevkit/Kerosene/releases/download/v${version}/Kerosene-${version}-larp.zip";
-    hash = "sha256-DvUFAvRDNRkSDFQCc7v+X6w/cixvg0FZxft/z8AQg+A=";
+    hash = "sha256-CfZ2yR4Gv9mlHmOFiPf0WDB825SgetwNiyzgVR0bfCs=";
   };
 
   nativeBuildInputs = [ unzip ];
@@ -22,14 +24,19 @@ stdenvNoCC.mkDerivation rec {
   installPhase = ''
     runHook preInstall
     mkdir -p $out
-    cp -r bin mods $out/
+    cp -r bin mods sdl3 $out/
+    cp -r licenses $out/licenses
     runHook postInstall
   '';
 
   meta = {
     description = "Story-mode mod menu for GTA VI, built on ViceHook";
     homepage = "https://github.com/ACDevkit/Kerosene";
-    license = lib.licenses.mit;
+    # Kerosene and ViceHook are MIT; the release bundles SDL 3 under the zlib licence.
+    license = [
+      lib.licenses.mit
+      lib.licenses.zlib
+    ];
     sourceProvenance = [ lib.sourceTypes.binaryNativeCode ];
     platforms = [ "x86_64-linux" ];
   };

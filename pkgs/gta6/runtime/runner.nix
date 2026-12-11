@@ -99,6 +99,16 @@ writeShellApplication {
       cp -rf --no-preserve=mode ${kerosene}/mods/Kerosene/. "$mods/Kerosene/"
     }
 
+    # larp.exe reads PlayStation and Switch pads through SDL3.dll, loaded at run
+    # time from its own folder (or LARP_SDL_PATH). Kerosene's zip carries SDL 3
+    # for builds that lack one; like its installer, a layer's own copy is never
+    # replaced.
+    place_sdl3() {
+      if [[ -f ${kerosene}/sdl3/SDL3.dll && ! -f "$bin/SDL3.dll" ]]; then
+        install_dll ${kerosene}/sdl3/SDL3.dll "$bin/SDL3.dll"
+      fi
+    }
+
     place_larp() {
       mkdir -p "$bin"
       install_dll ${larp}/bin/larp.exe "$bin/larp.exe"
@@ -151,6 +161,7 @@ writeShellApplication {
       fi
       place_dlls
       place_larp
+      place_sdl3
       place_kerosene
       link_shared
     }
