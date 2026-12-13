@@ -10,7 +10,7 @@
       server = "https://acme-v02.api.letsencrypt.org/directory";
       group = "nginx";
       dnsProvider = "cloudflare";
-      dnsPropagationCheck = true;
+      dnsAuthoritativePropagationCheck = true;
       environmentFile = config.sops.secrets.cloudflare.path;
     };
 
