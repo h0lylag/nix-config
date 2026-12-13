@@ -59,6 +59,7 @@ in
       nixpkgs.overlays = [
         inputs.nix-eve.overlays.default
         overlays.bolt-launcher
+        overlays.chiaki-ng
       ];
 
       # pyfa checks EVE SSO tokens with python-jose, which nixpkgs marks

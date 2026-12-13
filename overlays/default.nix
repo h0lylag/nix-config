@@ -29,6 +29,7 @@ in
   local = import ./local.nix;
 
   bolt-launcher = import ./fixes/bolt-launcher.nix;
+  chiaki-ng = import ./fixes/chiaki-ng.nix;
   fastmcp = import ./fixes/fastmcp.nix;
   llama-cpp = import ./fixes/llama-cpp.nix;
   mumble = import ./fixes/mumble.nix;

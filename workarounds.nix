@@ -10,6 +10,12 @@
 let
   stable = inputs.nixpkgs.legacyPackages.x86_64-linux;
   unstable = inputs.nixpkgs-unstable.legacyPackages.x86_64-linux;
+  # True while nanopb's generator wraps everything in its bin/, which turns
+  # bin/nanopb_generator.py into a bash wrapper.
+  nanopbWrapsGeneratorPy =
+    pkgs:
+    pkgs.lib.strings.hasInfix "wrapPythonPrograms"
+      (((pkgs.nanopb.passthru or { }).generator or { }).drvAttrs or { }).installPhase or "";
 in
 {
   flake.workarounds = {
@@ -213,6 +219,16 @@ in
       why = "Under Xwayland, KWin activates ViceHook's overlay when it is mapped, although the game keeps input focus. Kerosene's ViceHook 0.3.4 hides the overlay on that answer, which unmaps it and restarts the cycle, so the larp menu blinks (the no-foreground answer in the same cycle is upstream's own viewTarget since 0.3.3). Our build of the same branch keeps the covered window while the overlay itself is the foreground; the runner places it by default, GTA6_VICEHOOK_UPSTREAM=1 places Kerosene's.";
       removeWhen = "Kerosene ships a ViceHook that keeps its overlay while it, or nothing, is the active window: then place Kerosene's build and drop build/vicehook.nix, the patch and the runner's choice.";
       ready = null;
+    };
+
+    chiaki-ng-nanopb-wrapper = {
+      files = [
+        "overlays/fixes/chiaki-ng.nix"
+        "den/aspects/gaming.nix"
+      ];
+      why = "nanopb's generator now wraps the scripts in its bin/, so bin/nanopb_generator.py is a bash wrapper. chiaki-ng's FindNanopb locates that file by name and hands it to the Python interpreter, which reads shell as Python and fails with a SyntaxError; the overlay runs the wrapper as the program instead.";
+      removeWhen = "nixpkgs keeps nanopb's bin/nanopb_generator.py a Python script (NixOS/nixpkgs#599542). The probe only flips when the generator stops wrapping its bin scripts or nanopb moves past 0.4.9.1, so confirm by running python3 on the installed bin/nanopb_generator.py.";
+      ready = !(nanopbWrapsGeneratorPy stable) && !(nanopbWrapsGeneratorPy unstable);
     };
   };
 }
