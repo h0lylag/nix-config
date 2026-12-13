@@ -96,6 +96,7 @@ in
         chiaki-ng
         unstable.recomplauncher
         xdvdfs-cli
+        pkgs.local.repackinator
       ];
     };
 }
