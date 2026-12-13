@@ -220,7 +220,7 @@ in
         "pkgs/gta6/package.nix"
         "pkgs/gta6/runtime/runner.nix"
       ];
-      why = "Under Xwayland, KWin activates ViceHook's overlay when it is mapped and reports no active window in between, although the game keeps input focus. Kerosene's ViceHook hides the overlay on either answer, which unmaps it and restarts the cycle, so the larp menu blinks. Our build of the same branch keeps the covered window, or the last window its own checks accepted, on those two answers; the runner places it by default, GTA6_VICEHOOK_UPSTREAM=1 places Kerosene's.";
+      why = "Under Xwayland, KWin activates ViceHook's overlay when it is mapped, although the game keeps input focus. Kerosene's ViceHook 0.3.4 hides the overlay on that answer, which unmaps it and restarts the cycle, so the larp menu blinks (the no-foreground answer in the same cycle is upstream's own viewTarget since 0.3.3). Our build of the same branch keeps the covered window while the overlay itself is the foreground; the runner places it by default, GTA6_VICEHOOK_UPSTREAM=1 places Kerosene's.";
       removeWhen = "Kerosene ships a ViceHook that keeps its overlay while it, or nothing, is the active window: then place Kerosene's build and drop build/vicehook.nix, the patch and the runner's choice.";
       ready = null;
     };

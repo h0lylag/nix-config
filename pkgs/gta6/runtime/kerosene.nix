@@ -12,11 +12,11 @@
 # recipe installs it only for GTA6_SDL3=1.
 stdenvNoCC.mkDerivation rec {
   pname = "kerosene";
-  version = "0.10.2-alpha";
+  version = "0.11.1-alpha";
 
   src = fetchurl {
     url = "https://github.com/ACDevkit/Kerosene/releases/download/v${version}/Kerosene-${version}-larp.zip";
-    hash = "sha256-CfZ2yR4Gv9mlHmOFiPf0WDB825SgetwNiyzgVR0bfCs=";
+    hash = "sha256-jjBxeuz0ZmM7ycoFgXDnWmyzBVPQWFZDugDIY7BiPZw=";
   };
 
   nativeBuildInputs = [ unzip ];

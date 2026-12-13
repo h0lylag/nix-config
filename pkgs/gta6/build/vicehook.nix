@@ -26,18 +26,18 @@ let
   };
 in
 # ViceHook, the overlay hook Kerosene's menu runs on, from the larp-support
-# branch Kerosene 0.10.2-alpha ships (kHookVersion 0x000302), built with
+# branch Kerosene 0.11.1-alpha ships (kHookVersion 0x000304), built with
 # clang-cl like larp so it matches upstream's MSVC build: static CRT, the same
 # imports and exports.
 stdenv.mkDerivation {
   pname = "vicehook";
-  version = "0.3.2";
+  version = "0.3.4";
 
   src = fetchFromGitHub {
     owner = "ACDevkit";
     repo = "vicehook";
-    rev = "a204bbbc2bf056a11dd3f5813e0d8736288297d9";
-    hash = "sha256-V4fv8M6oj66P+AfJf8v8x0AldSGmVeHdc86PZvCFVuo=";
+    rev = "c9d87a9304041b1ea5def388d9428e64d7a68834";
+    hash = "sha256-+F5oSUxu//iI4q2Pl2AwUwf0wdHNaj2UjU0LtLLILo0=";
   };
 
   patches = [ ../patches/vicehook-overlay-keep-target.patch ];

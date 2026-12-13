@@ -32,6 +32,7 @@ let
       src,
       cargoHash,
       patches ? [ ],
+      larp-version ? null,
     }:
     callPackage ./runtime/runner.nix {
       inherit name description vicehook;
@@ -42,11 +43,27 @@ let
           src
           cargoHash
           patches
+          larp-version
           ;
       };
     };
 
   runners = {
+    # AMD-tuned fork. No Linux scripts of its own: it runs on the same wine
+    # recipe as larp. Pinned at the main tip; no tag is newer than the
+    # retired 4.5.1 one.
+    larp-amd = runner {
+      name = "larp-amd";
+      description = "iceboerg00/larp-amd, the AMD fork";
+      src = fetchFromGitHub {
+        owner = "iceboerg00";
+        repo = "larp-amd";
+        rev = "3b762b79156dc5cef91aef785ef18b902bef998b";
+        hash = "sha256-u3tdRZaabZCUSgsYS145Q+SB0R97XZNmkd/Un7LgGKo=";
+      };
+      cargoHash = "sha256-1L8/AzFhDS8yxwAC+vddgFWOLHRt1tGr9XNhdnW5v/g=";
+      larp-version = "amd-4.7.3";
+    };
     # freaky-larp (the AMD-tuned larp-xmem fork), pinned at the 2.1.1 tag.
     # It carries its own LARP_DISPLAY_MODE and Bluetooth pad-audio code, so
     # it needs neither of larp-myth's local patches.
@@ -79,7 +96,8 @@ let
       ];
     };
   };
-  default-runner = "larp-freaky";
+
+  default-runner = "larp-amd";
 
   runner-cases = lib.concatStrings (
     lib.mapAttrsToList (name: r: ''
