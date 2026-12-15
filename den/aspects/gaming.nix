@@ -97,6 +97,8 @@ in
         unstable.recomplauncher
         xdvdfs-cli
         pkgs.local.repackinator
+        pkgs.local.astraxo-gta6-save-editor
+        pkgs.local.save-garage
       ];
     };
 }
