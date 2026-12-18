@@ -199,25 +199,23 @@ in
         && lib.versionAtLeast unstable.python3Packages.certifi.version "2026.10";
     };
 
-    larp-myth-display-mode = {
+    gta6-pengvin-toolchain = {
       files = [
-        "pkgs/gta6/patches/larp-myth-display-mode.patch"
-        "pkgs/gta6/package.nix"
+        "pkgs/gta6/build/pengvin.nix"
+        "pkgs/gta6/build/rust-pengvin.nix"
       ];
-      why = "larp-amd and larpcity start borderless from LARP_DISPLAY_MODE; mythical-larp has no such switch, so the patch posts the Alt+Enter it already handles once the window exists.";
-      removeWhen = "mythical-larp reads LARP_DISPLAY_MODE itself.";
-      ready = null;
+      why = "The PengVIn workspace declares rust-version 1.100 and pins toolchain 1.100.1, but the locked nixpkgs-unstable carries rustc 1.99.1, so build/pengvin.nix vendors the three 1.100.1 release components from static.rust-lang.org.";
+      removeWhen = "the locked nixpkgs-unstable carries rustc 1.100.1 or newer: then build with rustPlatform's own toolchain and delete build/rust-pengvin.nix.";
+      ready = lib.versionAtLeast unstable.rustc.version "1.100.1";
     };
 
-    vicehook-overlay-keep-target = {
+    gta6-pengvin-mesa = {
       files = [
-        "pkgs/gta6/patches/vicehook-overlay-keep-target.patch"
-        "pkgs/gta6/build/vicehook.nix"
-        "pkgs/gta6/package.nix"
-        "pkgs/gta6/runtime/runner.nix"
+        "pkgs/gta6/build/pengvin-mesa.nix"
+        "pkgs/gta6/runtime/pengvin.nix"
       ];
-      why = "Under Xwayland, KWin activates ViceHook's overlay when it is mapped, although the game keeps input focus. Kerosene's ViceHook 0.3.4 hides the overlay on that answer, which unmaps it and restarts the cycle, so the larp menu blinks (the no-foreground answer in the same cycle is upstream's own viewTarget since 0.3.3). Our build of the same branch keeps the covered window while the overlay itself is the foreground; the runner places it by default, GTA6_VICEHOOK_UPSTREAM=1 places Kerosene's.";
-      removeWhen = "Kerosene ships a ViceHook that keeps its overlay while it, or nothing, is the active window: then place Kerosene's build and drop build/vicehook.nix, the patch and the runner's choice.";
+      why = "PengVIn needs a patched RADV and its mesa.patch targets Mesa 26.3.1 (commit fec8830); the ACO hunks fail on the 26.3.2 that nixpkgs ships, so build/pengvin-mesa.nix overrides nixpkgs' mesa with that gitlab commit, AMD Vulkan only.";
+      removeWhen = "PengVIn's mesa.patch applies to nixpkgs' own mesa (its pinned TAG in crates/pengvin-core/src/radv.rs moves to the version nixpkgs ships): then drop the source override and keep only the patch.";
       ready = null;
     };
 
