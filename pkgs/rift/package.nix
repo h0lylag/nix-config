@@ -13,7 +13,6 @@
   freetype,
   gfortran,
   glib,
-  gtk2-x11,
   gtk3,
   libappindicator-gtk3,
   libGL,
@@ -45,7 +44,6 @@ let
     fontconfig
     freetype
     gfortran.cc.lib
-    gtk2-x11
     libGL
     libx11
     libxext
@@ -86,11 +84,11 @@ in
 
 stdenv.mkDerivation (finalAttrs: {
   pname = "rift";
-  version = "5.28.1";
+  version = "6.8.0";
 
   src = fetchurl {
     url = "https://riftforeve.online/download/rift-${finalAttrs.version}-linux-amd64.tar.gz";
-    hash = "sha256-6ZZKTGF2k/8ZJpmR5vOH5u0yYbjrPXQrMQjA5a3+QqY=";
+    hash = "sha256-nBIAvDe3uYzuZU2p+ML8CWZJvigDWJ6YqJhKUhMLrFE=";
   };
 
   nativeBuildInputs = [
@@ -111,7 +109,13 @@ stdenv.mkDerivation (finalAttrs: {
 
   # OpenCV depends on OpenBLAS from another jar. JavaCPP extracts both into its
   # shared cache, but autoPatchelf checks each temporary jar tree separately.
-  autoPatchelfIgnoreMissingDeps = [ "libopenblas.so.0" ];
+  # OpenCV's highgui links GTK 2, which nixpkgs is removing. Rift uses only
+  # core, imgcodecs and imgproc, whose JavaCPP presets never load highgui.
+  autoPatchelfIgnoreMissingDeps = [
+    "libopenblas.so.0"
+    "libgtk-x11-2.0.so.0"
+    "libgdk-x11-2.0.so.0"
+  ];
 
   installPhase = ''
     runHook preInstall
