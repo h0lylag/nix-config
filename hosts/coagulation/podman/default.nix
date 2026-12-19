@@ -22,17 +22,17 @@ in
   # --- Podman Configuration (Standalone) --- #
   virtualisation.containers = {
     enable = true;
-    registries.search = [ "docker.io" ];
+    registries.settings.unqualified-search-registries = [ "docker.io" ];
 
     storage.settings = {
-      storage = {
-        driver = "zfs";
-        graphroot = podmanHome;
-        runroot = podmanRuntime;
-      };
+      storage.driver = "zfs";
       storage.options.zfs = {
         fsname = "nvme-pool/podman";
       };
+    };
+    storage.rootful.settings.storage = {
+      graphroot = podmanHome;
+      runroot = podmanRuntime;
     };
   };
 

@@ -46,12 +46,11 @@
 
         services.adguardhome = {
           enable = true;
-          host = "0.0.0.0";
-          port = 3000;
           mutableSettings = false; # Prevent AGH web UI from overwriting our nix config
 
           settings = {
             schema_version = 32;
+            http.address = "0.0.0.0:3000";
             dns = {
               upstream_dns = [
                 "tls://9.9.9.9"

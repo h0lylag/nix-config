@@ -62,7 +62,6 @@
 
             # Force VFIO modules to load at the very beginning of the boot process
             initrd = {
-              systemd.enable = true;
               kernelModules = [
                 "nvme"
                 "vfio_pci"
