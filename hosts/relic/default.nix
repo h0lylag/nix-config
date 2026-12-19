@@ -12,7 +12,6 @@ in
 
   den.aspects.relic = {
     nixos.nixpkgs.overlays = [
-      overlays.llama-cpp
       overlays.mumble
       overlays.unsloth-desktop
     ];

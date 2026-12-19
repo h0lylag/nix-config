@@ -47,11 +47,6 @@ in
               "PATH"
               ":"
               "${amethystSteamRun}/bin"
-              # Upstream omits xxhash, which is required to import Wabbajack lists.
-              "--prefix"
-              "PYTHONPATH"
-              ":"
-              "${amethystPkgs.python3Packages.xxhash}/${amethystPkgs.python3.sitePackages}"
             ];
           });
     in

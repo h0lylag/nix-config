@@ -15,8 +15,8 @@
       # wheels that will not run under pip on NixOS, but they are packaged here.
       # mcp provides mcp.server.fastmcp.FastMCP for the client bridge (the
       # standalone fastmcp 3.x is a different package). Pinned to python313
-      # because unstable's default python3 is 3.14, whose package set is not yet
-      # fully built in the cache.
+      # because unstable's python3 is 3.14, where mitmproxy is marked broken and
+      # angr is not cached.
       pythonEnv = pkgs.python313.withPackages (
         ps: with ps; [
           angr

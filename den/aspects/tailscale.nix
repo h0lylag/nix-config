@@ -11,7 +11,6 @@ in
       # Trayscale and the service both consume pkgs.tailscale.
       nixpkgs.overlays = [
         (final: _prev: { tailscale = final.unstable.tailscale; })
-        overlays.trayscale
       ];
 
       services.tailscale = {

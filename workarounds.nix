@@ -25,8 +25,8 @@ in
         "hosts/relic/patches/radv-cp-dma-prefetch-sync.patch"
       ];
       why = "Tests a fix for relic's EVE multibox GPU hangs: RADV's L2 prefetches can outlive a job, and the kernel may give its VMID to another process.";
-      removeWhen = "the test ends, or Mesa waits for prefetch DMA at the end of graphics command buffers (flagged when nixpkgs-unstable moves past Mesa 26.3.1, which still returns early).";
-      ready = unstable.mesa.version != "26.3.1";
+      removeWhen = "the test ends, or Mesa waits for prefetch DMA at the end of graphics command buffers (flagged when nixpkgs-unstable moves past Mesa 26.3.2, which still returns early).";
+      ready = unstable.mesa.version != "26.3.2";
     };
 
     mumble-speexdsp-fftw = {
@@ -73,18 +73,6 @@ in
       ready = null;
     };
 
-    trayscale-ipn-bus = {
-      files = [
-        "overlays/fixes/trayscale.nix"
-        "den/aspects/tailscale.nix"
-      ];
-      why = "Trayscale before 0.20.0 subscribes to the IPN bus with the initial netmap bit, which tailscaled 1.104 rejects with HTTP 400, leaving the window frozen.";
-      removeWhen = "both nixpkgs channels ship Trayscale 0.20.0 or later (NixOS/nixpkgs#576958).";
-      ready =
-        lib.versionAtLeast stable.trayscale.version "0.20.0"
-        && lib.versionAtLeast unstable.trayscale.version "0.20.0";
-    };
-
     unsloth-desktop-bump = {
       files = [
         "overlays/fixes/unsloth-desktop.nix"
@@ -93,16 +81,6 @@ in
       why = "nixpkgs-unstable carries Unsloth Desktop 0.1.920-beta; relic runs the 0.1.927-beta release.";
       removeWhen = "nixpkgs-unstable ships Unsloth Desktop 0.1.927-beta or later.";
       ready = lib.versionAtLeast unstable.unsloth-desktop.version "0.1.927-beta";
-    };
-
-    llama-cpp-qwen4 = {
-      files = [
-        "overlays/fixes/llama-cpp.nix"
-        "hosts/relic/default.nix"
-      ];
-      why = "nixpkgs-unstable's llama.cpp 1.1.0 predates Qwen4 support (ggml-org/llama.cpp#33626: chat template, tool-call parsing, tokenizer); relic builds the b12973 tag for its qwen4-35b preset.";
-      removeWhen = "nixpkgs-unstable ships a llama.cpp release after 1.1.0 that includes #33626.";
-      ready = lib.versionOlder "1.1.0" unstable.llama-cpp-rocm.version;
     };
 
     fastmcp-proxy-tests = {
@@ -117,16 +95,9 @@ in
 
     hexstrike-python313 = {
       files = [ "den/aspects/hexstrike.nix" ];
-      why = "nixpkgs-unstable's default Python 3.14 package set was not fully cached.";
-      removeWhen = "Python 3.14 packages are cached; switch the env back to python3.";
-      ready = null;
-    };
-
-    prism-django-uvicorn = {
-      files = [ "pkgs/prism-django/package.nix" ];
-      why = "Uvicorn 0.51 adds the max-request jitter used by prism's request recycling.";
-      removeWhen = "nixpkgs ships uvicorn 0.51 or later.";
-      ready = lib.versionAtLeast stable.python313Packages.uvicorn.version "0.51";
+      why = "nixpkgs-unstable's Python 3.14 marks mitmproxy broken, and its angr is not cached.";
+      removeWhen = "Python 3.14's mitmproxy evaluates and its angr is cached; switch the env back to python3. The probe sees only mitmproxy.";
+      ready = (builtins.tryEval unstable.python3Packages.mitmproxy.outPath).success;
     };
 
     prism-django-pydantic = {
@@ -140,7 +111,7 @@ in
 
     prism-django-tests = {
       files = [ "pkgs/prism-django/package.nix" ];
-      why = "The Django, Pydantic and Uvicorn overrides rebuild Celery and its stack from source; their tests and test-only trees made each deploy slow.";
+      why = "The Django and Pydantic overrides rebuild Celery and its stack from source; their tests and test-only trees made each deploy slow.";
       removeWhen = "Prism v1 is removed from 5teak, or the overrides above go away.";
       ready = null;
     };
@@ -149,13 +120,6 @@ in
       files = [ "den/aspects/llm/maya.nix" ];
       why = "ROCm advises a discrete GPU's pinned host memory for huge pages; khugepaged's collapses invalidate it and stall Maya's GPU queues for seconds.";
       removeWhen = "ROCm or amdgpu stops evicting a process's queues when khugepaged collapses its userptr memory; check evicted_ms in /sys/class/kfd/kfd/proc/<pid> with THP left on.";
-      ready = null;
-    };
-
-    amethyst-xxhash = {
-      files = [ "den/aspects/gaming.nix" ];
-      why = "The Amethyst Mod Manager package omits xxhash, which Wabbajack list imports need.";
-      removeWhen = "The amethyst-mod-manager flake ships xxhash.";
       ready = null;
     };
 
@@ -174,20 +138,6 @@ in
       why = "python3Packages.dirhash, a harbor runtime dependency, is not packaged in nixpkgs; carry it in the imported unstable set.";
       removeWhen = "nixpkgs ships python3Packages.dirhash.";
       ready = unstable.python3Packages ? dirhash;
-    };
-
-    nom-unknown-activity-type = {
-      files = [
-        "overlays/fixes/nix-output-monitor.nix"
-        "den/aspects/packages.nix"
-      ];
-      why = "Determinate Nix 3.23+ logs activity type 10113, which nix-output-monitor 2.2.0 rejects, flooding `nh os switch` with ParseNixJSONMessageError lines; apply the upstream fix (maralorn/nix-output-monitor#321).";
-      removeWhen = "stable nixpkgs carries the fix (NixOS/nixpkgs#576147 backported) or ships a nom release after 2.2.0.";
-      ready =
-        lib.any (p: lib.hasPrefix "d48ff7935da72a5a5764ee8c5358d38417b0f337" p.name) (
-          stable.nix-output-monitor.patches or [ ]
-        )
-        || lib.versionOlder "2.2.0" stable.nix-output-monitor.version;
     };
 
     harbor-build-pins = {

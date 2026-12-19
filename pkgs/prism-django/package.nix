@@ -19,24 +19,6 @@ let
     packageOverrides = self: super: {
       django = super.django_5;
 
-      # Uvicorn 0.51 adds max-request jitter support, which is part of the
-      # web service's request-recycling policy. The pinned nixpkgs revision
-      # currently provides an older release.
-      uvicorn = self.buildPythonPackage rec {
-        pname = "uvicorn";
-        version = "0.51.0";
-        format = "wheel";
-        src = pkgs.fetchurl {
-          url = "https://files.pythonhosted.org/packages/py3/u/uvicorn/uvicorn-${version}-py3-none-any.whl";
-          hash = "sha256-XTivbNYg8q44SftE/Uh54IkKof6+jUfrNV+0XZP+als=";
-        };
-        propagatedBuildInputs = [
-          self.click
-          self.h11
-        ];
-        doCheck = false;
-      };
-
       # Override django-crispy-forms to use our Django 5 instead of its default
       django-crispy-forms = super.django-crispy-forms.override {
         django = self.django;
@@ -223,7 +205,7 @@ let
     };
   };
 
-  # The overrides above (Django 5, Pydantic, Uvicorn) give every package
+  # The overrides above (Django 5, Pydantic) give every package
   # that depends on them a new hash, so they miss the binary cache and build
   # here. Skip their test suites: they are slow, and they pull in large
   # test-only trees (moto, cloud SDKs) that would build from source too.
