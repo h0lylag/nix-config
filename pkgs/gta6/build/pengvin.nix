@@ -15,8 +15,6 @@
   version,
   src,
   cargoHash,
-  # Workspace mods to build next to the engine (unstable carries them in-tree).
-  modPackages ? [ ],
 }:
 
 let
@@ -27,6 +25,12 @@ let
     rustc = rust;
     cargo = rust;
   };
+  # The workspace's packaged mods, staged like upstream's bundled builds
+  # (apps/pengvin/src/mod_builds.rs); Kerosene is built beside them.
+  mods = [
+    "cheat-menu"
+    "villain-wear"
+  ];
 in
 rustPlatform.buildRustPackage {
   pname = "pengvin";
@@ -39,18 +43,22 @@ rustPlatform.buildRustPackage {
   cargoBuildFlags = [
     "-p"
     "pengvin"
+    "-p"
+    "kerosene"
   ]
   ++ lib.concatMap (m: [
     "-p"
     m
-  ]) modPackages;
+  ]) mods;
 
-  # Mods are cdylibs; the cargo hook puts them in lib/. Their manifests and
-  # Kerosene's data ride along for the runner to stage.
-  postInstall = lib.optionalString (modPackages != [ ]) ''
-    mkdir -p $out/share/pengvin/mods
-    for m in cheat-menu villain-wear; do
-      [[ -f mods/$m/mod.toml ]] && install -Dm644 mods/$m/mod.toml $out/share/pengvin/mods/$m/mod.toml
+  # Mods are cdylibs; the cargo hook puts them in lib/. Each package's extras
+  # (the files upstream installs beside the library) and Kerosene's data ride
+  # along for the runner to stage.
+  postInstall = ''
+    for m in ${lib.escapeShellArgs mods}; do
+      for f in mod.toml icon.svg release-render.txt; do
+        if [[ -f mods/$m/$f ]]; then install -Dm644 mods/$m/$f $out/share/pengvin/mods/$m/$f; fi
+      done
     done
     mkdir -p $out/share/pengvin/mods/Kerosene-data
     cp -r mods/kerosene/upstream/data/. $out/share/pengvin/mods/Kerosene-data/
@@ -66,8 +74,6 @@ rustPlatform.buildRustPackage {
         sqlite
       ]
     } $out/bin/pengvin
-  ''
-  + lib.optionalString (modPackages != [ ]) ''
     patchelf --add-rpath ${lib.makeLibraryPath [ stdenv.cc.cc.lib ]} $out/lib/libkerosene.so
   '';
 
@@ -98,7 +104,7 @@ rustPlatform.buildRustPackage {
   # (coagulation above all) have none.
   doCheck = false;
 
-  passthru.mods = modPackages;
+  passthru = { inherit mods; };
 
   meta = {
     description = "PengVIn, a native Linux compatibility layer for GTA VI";

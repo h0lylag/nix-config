@@ -21,9 +21,6 @@
 
 let
   radv = callPackage ../build/pengvin-mesa.nix { inherit pengvin; };
-  # Builds that carry the native mod loader ship their mods; older ones keep
-  # the command-file menu behind dev.mod_menu.
-  hasMods = pengvin.mods != [ ];
 in
 
 writeShellApplication {
@@ -44,29 +41,31 @@ writeShellApplication {
     data="$GTA6_STATE/data"
     conf="$GTA6_STATE/config"
     cache="$GTA6_STATE/cache"
+    state="$GTA6_STATE/state"
     logs="$GTA6_STATE/logs"
 
-    # PengVIn keeps its builds, settings and cache under the XDG dirs; point
-    # them into this runner's folder so everything stays on the data disk.
+    # PengVIn keeps its builds, settings, cache, run logs and playtime under the
+    # XDG dirs; point them into this runner's folder so everything stays on the
+    # data disk.
     export XDG_DATA_HOME="$data"
     export XDG_CONFIG_HOME="$conf"
+    export XDG_CACHE_HOME="$cache"
+    export XDG_STATE_HOME="$state"
 
     # The engine dlopens these by soname; /run/opengl-driver/lib carries the
     # Vulkan driver's own libraries.
     export LD_LIBRARY_PATH="${
-      lib.makeLibraryPath (
-        [
-          vulkan-loader
-          wayland
-          libx11
-          libxscrnsaver
-          libxcb
-          libpulseaudio
-          alsa-lib
-          dbus
-        ]
-        ++ lib.optional hasMods stdenv.cc.cc.lib
-      )
+      lib.makeLibraryPath [
+        vulkan-loader
+        wayland
+        libx11
+        libxscrnsaver
+        libxcb
+        libpulseaudio
+        alsa-lib
+        dbus
+        stdenv.cc.cc.lib
+      ]
     }:/run/opengl-driver/lib''${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 
     # PengVIn keeps a title's files under saves/<TitleId>/{saves,storage}; link
@@ -92,31 +91,39 @@ writeShellApplication {
       done
     }
 
-    ${lib.optionalString hasMods ''
-      # The folder PengVIn loads mods from: loose Kerosene.so, packaged mods and
-      # Kerosene's data under .pengvin/data. Libraries are copied, since the
-      # loader rejects links out of the folder; state.toml is seeded once and
-      # belongs to the Mods tab after that.
-      stage_mods() {
-        local mods="$data/PengVIn/mods" share=${pengvin}/share/pengvin/mods m lib
-        mkdir -p "$mods/.pengvin/data/Kerosene"
-        install -m644 ${pengvin}/lib/libkerosene.so "$mods/Kerosene.so"
-        cp -rn "$share/Kerosene-data/." "$mods/.pengvin/data/Kerosene/"
-        chmod -R u+w "$mods/.pengvin/data/Kerosene"
-        for m in cheat-menu villain-wear; do
-          lib="lib''${m//-/_}.so"
-          mkdir -p "$mods/$m"
-          install -m644 "$share/$m/mod.toml" "$mods/$m/mod.toml"
-          install -m644 "${pengvin}/lib/$lib" "$mods/$m/$lib"
-        done
-        if [[ ! -e "$mods/.pengvin/state.toml" ]]; then
-          printf '[enabled]\nKerosene = true\ncheat-menu = true\nvillain-wear = false\n' > "$mods/.pengvin/state.toml"
-        fi
-      }
-    ''}
+    # The folder PengVIn loads mods from, laid out as upstream's bundled builds
+    # do it (apps/pengvin/src/install/kerosene.rs, mod_builds.rs). Kerosene is
+    # switched by its name: the build goes over Kerosene.so or
+    # Kerosene.so.disabled, whichever the Mods tab left, and is on when neither
+    # exists. The files Kerosene ships overwrite their old copies; those it
+    # writes itself are not among them. Libraries are copied, since the loader
+    # rejects links out of the folder; state.toml is seeded once and belongs to
+    # the Mods tab after that.
+    stage_mods() {
+      local mods="$data/PengVIn/mods" share=${pengvin}/share/pengvin/mods m lib kerosene
+      mkdir -p "$mods/.pengvin/data/Kerosene"
+      cp -r --no-preserve=mode "$share/Kerosene-data/." "$mods/.pengvin/data/Kerosene/"
+      # Older recipes reinstalled Kerosene.so beside a switched-off copy; off wins.
+      if [[ -e "$mods/Kerosene.so.disabled" ]]; then
+        rm -f "$mods/Kerosene.so"
+        kerosene="$mods/Kerosene.so.disabled"
+      else
+        kerosene="$mods/Kerosene.so"
+      fi
+      install -m644 ${pengvin}/lib/libkerosene.so "$kerosene"
+      for m in ${lib.escapeShellArgs pengvin.mods}; do
+        lib="lib''${m//-/_}.so"
+        mkdir -p "$mods/$m"
+        install -m644 "$share/$m/"* "$mods/$m/"
+        install -m644 "${pengvin}/lib/$lib" "$mods/$m/$lib"
+      done
+      if [[ ! -e "$mods/.pengvin/state.toml" ]]; then
+        printf '[enabled]\ncheat-menu = true\nvillain-wear = false\n' > "$mods/.pengvin/state.toml"
+      fi
+    }
 
     setup() {
-      mkdir -p "$data/PengVIn/deps" "$conf" "$cache" "$logs"
+      mkdir -p "$data/PengVIn/deps" "$conf" "$cache" "$state" "$logs"
       # The patched RADV the engine expects from `pengvin setup`.
       if [[ ! -e "$data/PengVIn/deps/mesa-inst" || -L "$data/PengVIn/deps/mesa-inst" ]]; then
         ln -sfn ${radv} "$data/PengVIn/deps/mesa-inst"
@@ -138,24 +145,8 @@ writeShellApplication {
       export MESA_SHADER_CACHE_DIR="''${MESA_SHADER_CACHE_DIR:-$cache/mesa}"
       mkdir -p "$MESA_SHADER_CACHE_DIR"
       # --game names the dump; further arguments go to pengvin run.
-      local extra=()
-      ${
-        if hasMods then
-          ''
-            stage_mods
-            extra=(--set "title.mods=$data/PengVIn/mods")
-          ''
-        else
-          ''
-            # F11 opens the in-game spawn and weather menu only with a mod-menu
-            # folder set; PENGVIN_MOD_MENU=0 leaves it off.
-            if [[ "''${PENGVIN_MOD_MENU:-1}" != 0 ]]; then
-              mkdir -p "$data/mod-menu"
-              extra=(--set "dev.mod_menu=$data/mod-menu")
-            fi
-          ''
-      }
-      pengvin run --game "$game" "''${extra[@]}" "$@" 2>&1 | tee "$logs/play.log"
+      stage_mods
+      pengvin run --game "$game" --set "title.mods=$data/PengVIn/mods" "$@" 2>&1 | tee "$logs/play.log"
     }
 
     cmd="''${1:-}"
