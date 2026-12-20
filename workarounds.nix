@@ -73,16 +73,6 @@ in
       ready = null;
     };
 
-    unsloth-desktop-bump = {
-      files = [
-        "overlays/fixes/unsloth-desktop.nix"
-        "hosts/relic/default.nix"
-      ];
-      why = "nixpkgs-unstable carries Unsloth Desktop 0.1.920-beta; relic runs the 0.1.927-beta release.";
-      removeWhen = "nixpkgs-unstable ships Unsloth Desktop 0.1.927-beta or later.";
-      ready = lib.versionAtLeast unstable.unsloth-desktop.version "0.1.927-beta";
-    };
-
     fastmcp-proxy-tests = {
       files = [
         "overlays/fixes/fastmcp.nix"

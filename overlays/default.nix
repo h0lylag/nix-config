@@ -32,5 +32,4 @@ in
   chiaki-ng = import ./fixes/chiaki-ng.nix;
   fastmcp = import ./fixes/fastmcp.nix;
   mumble = import ./fixes/mumble.nix;
-  unsloth-desktop = import ./fixes/unsloth-desktop.nix;
 }

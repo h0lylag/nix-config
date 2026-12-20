@@ -13,7 +13,6 @@ in
   den.aspects.relic = {
     nixos.nixpkgs.overlays = [
       overlays.mumble
-      overlays.unsloth-desktop
     ];
 
     includes = [
@@ -201,7 +200,6 @@ in
             pkgs.unstable.xemu
             pkgs.mumble
             pkgs.obsidian
-            pkgs.unsloth-desktop
           ];
 
           system.stateVersion = "25.05";
