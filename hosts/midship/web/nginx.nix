@@ -113,6 +113,12 @@ in
 
     # Fix proxy_headers_hash warning
     commonHttpConfig = ''
+      # EPM serves HTML unless the first requested format is Markdown.
+      map $http_accept $epm_suffix {
+        default .html;
+        "~*^text/markdown(,|$)" .md;
+      }
+
       proxy_headers_hash_max_size 1024;
       proxy_headers_hash_bucket_size 128;
       limit_req_zone $binary_remote_addr zone=epc_login:10m rate=5r/m;
@@ -294,16 +300,31 @@ in
         error_log /var/log/nginx/epm.sh.error.log warn;
 
         # Match the original request so the internal index.html lookup stays local.
-        if ($request_uri ~ ^/index([.]html)?([?]|$)) {
+        if ($request_uri ~ ^/index([.]html|/)?([?]|$)) {
           return 301 https://epm.sh/$is_args$args;
         }
-        if ($request_uri ~ ^/(nixos|donate)[.]html([?]|$)) {
-          return 301 https://epm.sh/$1$is_args$args;
+        location ~ ^/compatibility([.]html|/)?$ {
+          return 301 "https://epm.sh/troubleshooting$is_args$args#no-clients-appear-in-epm";
+        }
+
+        location ~ ^/(?<epm_page>[a-z0-9-]+)([.]html|/)$ {
+          if (-f $document_root/$epm_page.html) {
+            return 301 https://epm.sh/$epm_page$is_args$args;
+          }
+          return 404;
         }
 
         location = / {
-          try_files /index.html =404;
+          types { text/html html; text/markdown md; }
+          try_files /index$epm_suffix /index.html =404;
+          add_header Vary Accept;
           add_header Link '</llms.txt>; rel="describedby"; type="text/plain"';
+        }
+
+        location ~ ^/[a-z0-9-]+$ {
+          types { text/html html; text/markdown md; }
+          try_files $uri$epm_suffix $uri.html =404;
+          add_header Vary Accept;
         }
 
         index index.html;
