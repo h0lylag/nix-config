@@ -293,6 +293,19 @@ in
         access_log /var/log/nginx/epm.sh.access.log combined;
         error_log /var/log/nginx/epm.sh.error.log warn;
 
+        # Match the original request so the internal index.html lookup stays local.
+        if ($request_uri ~ ^/index([.]html)?([?]|$)) {
+          return 301 https://epm.sh/$is_args$args;
+        }
+        if ($request_uri ~ ^/(nixos|donate)[.]html([?]|$)) {
+          return 301 https://epm.sh/$1$is_args$args;
+        }
+
+        location = / {
+          try_files /index.html =404;
+          add_header Link '</llms.txt>; rel="describedby"; type="text/plain"';
+        }
+
         index index.html;
         try_files $uri $uri.html $uri/ =404;
       '';
