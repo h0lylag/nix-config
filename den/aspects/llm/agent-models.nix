@@ -1,0 +1,132 @@
+# Curated coding models. The GPU servers on relic share a device and run
+# one at a time. Keep the CPU fallback available while they are stopped.
+{ llmHost, llmCpuHost }:
+let
+  models = {
+    strata = {
+      url = "http://${llmHost}:8081/v1";
+      provider = "Strata";
+      id = "qwen3.8-flash-next-iq3_s";
+      name = "Qwen3.8 Flash Next IQ3_S (Strata)";
+      output = 49152;
+      # Without requiresEffort = false OMP clamps off to the lowest effort.
+      omp = {
+        thinking = {
+          mode = "effort";
+          efforts = [
+            "low"
+            "medium"
+            "xhigh"
+          ];
+          requiresEffort = false;
+        };
+        compat = {
+          thinkingFormat = "qwen-chat-template";
+          qwenTemplateReasoningEffort = true;
+          supportsReasoningEffort = true;
+          maxTokensField = "max_tokens";
+        };
+      };
+      efforts = {
+        low = "low";
+        medium = "medium";
+        xhigh = "xhigh";
+        off = "none";
+      };
+    };
+    maya = {
+      url = "http://${llmHost}:8099/v1";
+      provider = "Maya";
+      id = "glm-5.3-flash";
+      name = "GLM-5.3-Flash Maya-S24 (Maya)";
+      output = 65536;
+      efforts = {
+        low = "low";
+        medium = "high";
+        high = "high";
+        xhigh = "max";
+      };
+      omp = {
+        thinking = {
+          minLevel = "low";
+          maxLevel = "xhigh";
+          mode = "effort";
+        };
+        compat = {
+          thinkingFormat = "qwen-chat-template";
+          qwenTemplateReasoningEffort = true;
+          supportsReasoningEffort = true;
+          maxTokensField = "max_tokens";
+          reasoningEffortMap = {
+            medium = "high";
+            xhigh = "max";
+          };
+        };
+      };
+    };
+    coagulation = {
+      url = "http://${llmCpuHost}:8090/v1";
+      provider = "Coagulation CPU";
+      id = "qwen3.6-35b";
+      name = "Qwen3.6-35B A3B Q4_K_XL (coagulation CPU)";
+      output = 32768;
+      # Qwen3.6 only supports turning thinking off, not graded effort.
+      efforts.off = "none";
+      omp.compat = {
+        thinkingFormat = "qwen-chat-template";
+        qwenTemplateReasoningEffort = false;
+        supportsReasoningEffort = false;
+        maxTokensField = "max_tokens";
+      };
+    };
+  };
+  input = [
+    "text"
+    "image"
+  ];
+  context = 262144;
+  limit = m: {
+    inherit context;
+    inherit (m) output;
+  };
+in
+{
+  omp = builtins.mapAttrs (_: m: {
+    baseUrl = m.url;
+    auth = "none";
+    api = "openai-completions";
+    models = [
+      (
+        {
+          inherit (m) name id;
+          inherit input;
+          reasoning = true;
+          contextWindow = context;
+          maxTokens = m.output;
+        }
+        // (m.omp or { })
+      )
+    ];
+  }) models;
+
+  kilo = builtins.mapAttrs (key: m: {
+    name = m.provider;
+    npm = "@ai-sdk/openai-compatible";
+    options = {
+      baseURL = m.url;
+    }
+    // (if key == "coagulation" then { timeout = false; } else { });
+    models.${m.id} = {
+      inherit (m) name;
+      reasoning = true;
+      tool_call = true;
+      modalities = {
+        inherit input;
+        output = [ "text" ];
+      };
+      limit = limit m;
+      # The AI SDK converts reasoningEffort to the wire key reasoning_effort.
+      variants = builtins.mapAttrs (_: effort: { reasoningEffort = effort; }) m.efforts;
+    };
+  }) models;
+}

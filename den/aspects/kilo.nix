@@ -52,69 +52,7 @@
         web_search = true;
         instructions = [ "${config.xdg.configHome}/kilo/PERSONALITY.md" ];
 
-        provider = {
-          strata = {
-            name = "Strata";
-            npm = "@ai-sdk/openai-compatible";
-            options.baseURL = "http://${cfg.llmHost}:8081/v1";
-            models."qwen3.8-flash-next-iq3_s" = {
-              name = "qwen3.8-flash-next-iq3_s";
-              reasoning = true;
-              # Strata serves a CPU vision reader (--vision cpu); without this
-              # kilo treats the model as text-only and never sends images.
-              modalities = {
-                input = [
-                  "text"
-                  "image"
-                ];
-                output = [ "text" ];
-              };
-              limit = {
-                context = 262144;
-                output = 49152;
-              };
-              variants = {
-                low.reasoning_effort = "low";
-                medium.reasoning_effort = "medium";
-                xhigh.reasoning_effort = "xhigh";
-                off.reasoning_effort = "none";
-              };
-            };
-          };
-
-          # coagulation's llama-swap CPU router, port 8090; presets are served
-          # under their file name (den/aspects/llm/models/cpu). A model loads
-          # on demand, so the first request after idle is slow, hence
-          # timeout = false. Qwen3.6 has no reasoning effort levels: thinking
-          # is a binary switch. The server honours reasoning_effort "none" (or
-          # chat_template_kwargs enable_thinking false) per request, so only
-          # "off" is a real variant; low/medium/xhigh would be ignored.
-          coagulation = {
-            name = "Coagulation CPU";
-            npm = "@ai-sdk/openai-compatible";
-            options = {
-              baseURL = "http://${cfg.llmCpuHost}:8090/v1";
-              timeout = false;
-            };
-            models."qwen3.6-35b" = {
-              name = "Qwen3.6-35B A3B Q4_K_XL (coagulation CPU)";
-              reasoning = true;
-              tool_call = true;
-              modalities = {
-                input = [
-                  "text"
-                  "image"
-                ];
-                output = [ "text" ];
-              };
-              limit = {
-                context = 262144;
-                output = 32768;
-              };
-              variants.off.reasoning_effort = "none";
-            };
-          };
-        };
+        provider = (import ./llm/agent-models.nix cfg).kilo;
 
         # The model server has one slot, so parallel subagents just queue.
         permission = {
