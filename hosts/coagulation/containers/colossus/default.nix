@@ -30,7 +30,15 @@
         ...
       }:
       let
-        zeroclaw = pkgs.unstable.zeroclaw;
+        # nixpkgs builds ZeroClaw without the external tools, which include
+        # web_search_tool. Adding the feature means a source build instead
+        # of the binary cache.
+        zeroclaw = pkgs.unstable.zeroclaw.overrideAttrs (old: {
+          cargoBuildFlags = old.cargoBuildFlags ++ [
+            "--features"
+            "zeroclaw/tools-external"
+          ];
+        });
         hldc = pkgs.local.homelab-data-collector;
         stateDir = "/var/lib/zeroclaw";
         hldcDir = "/var/lib/hldc";
@@ -39,9 +47,18 @@
           "web_fetch"
           # DuckDuckGo by default: no API key.
           "web_search_tool"
+          # wttr.in: no API key.
+          "weather"
+          "http_request"
+          "calculator"
           "file_read"
           "memory_recall"
           "memory_store"
+          "memory_forget"
+          # Reminders: jobs the agent schedules for itself.
+          "cron_add"
+          "cron_list"
+          "cron_remove"
         ];
 
         # Rendered into the Nix store with literal $VAR placeholders; the unit
@@ -60,6 +77,10 @@
             api_key = "none";
             chat_template_kwargs.enable_thinking = false;
           };
+
+          # Private addresses are refused by default; allow tailnet names only,
+          # not LAN IPs.
+          http_request.allowed_private_hosts = [ "tail97ca.ts.net" ];
 
           risk_profiles.chat = {
             level = "full";
