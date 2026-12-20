@@ -11,6 +11,11 @@
         vencord.enable = true;
         openASAR.enable = true;
         krisp.enable = true;
+
+        phoenix = {
+          enable = true;
+          sunbird.enable = true;
+        };
       };
 
       config.plugins = {
