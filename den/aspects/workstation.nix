@@ -180,6 +180,7 @@ in
         wineWow64Packages.stable
         winetricks
         signal-desktop
+        fluxer-bin
         pkgs.local.teamspeak3
         trayscale
         poppler-utils
@@ -202,6 +203,7 @@ in
         inputs.llm-agents.packages.${pkgs.stdenv.hostPlatform.system}.omp
         inputs.llm-agents.packages.${pkgs.stdenv.hostPlatform.system}.claude-code
         inputs.llm-agents.packages.${pkgs.stdenv.hostPlatform.system}.claude-desktop
+        inputs.llm-agents.packages.${pkgs.stdenv.hostPlatform.system}.t3code-desktop
         # Built from source, since it is not cached; skip its tests to save
         # build time. See workarounds.nix (radicle-node-no-check).
         (radicle-node.overrideAttrs { doCheck = false; })
