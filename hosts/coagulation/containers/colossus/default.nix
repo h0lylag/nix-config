@@ -37,6 +37,8 @@
         brief = "${hldcDir}/brief.md";
         tools = [
           "web_fetch"
+          # DuckDuckGo by default: no API key.
+          "web_search_tool"
           "file_read"
           "memory_recall"
           "memory_store"
