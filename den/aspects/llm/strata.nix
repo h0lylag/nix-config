@@ -143,12 +143,6 @@ in
       # child through the cgroup.
       Type = "oneshot";
       RemainAfterExit = true;
-      # Model preparation needs llama.cpp's gguf-py in the install directory,
-      # which Strata would otherwise download.
-      ExecStartPre = [
-        "${pkgs.coreutils}/bin/mkdir -p ${stateDir}/install/third_party"
-        "${pkgs.coreutils}/bin/ln -sfn ${strata.llamaCpp} ${stateDir}/install/third_party/llama.cpp"
-      ];
       ExecStart = "${lib.getExe strata} launch ${lib.escapeShellArgs launchArgs}";
       ExecStop = "${lib.getExe strata} launch --stop";
       # The first start downloads tens of gigabytes.

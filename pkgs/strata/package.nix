@@ -4,7 +4,6 @@
   fetchFromGitHub,
   cmake,
   ninja,
-  git,
   makeWrapper,
   python3,
   rocmPackages,
@@ -24,34 +23,30 @@ let
       requests
       pillow
       psutil
+      zstandard
+      truststore
     ]
   );
-
-  # ggml is built from this exact llama.cpp commit, pinned by
-  # third_party/ggml/VERSION.txt and CMakeLists.txt. Strata would otherwise
-  # fetch it at configure time, which the sandbox forbids.
-  llamaCpp = fetchFromGitHub {
-    owner = "ggml-org";
-    repo = "llama.cpp";
-    rev = "3cf03257f219afbe7334045ff7c6a06ac68c627d";
-    hash = "sha256-SRGoXa+4ACBCB3eaG9XFYhMN1i0FyPEy9Rrer+dFGYI=";
-  };
 in
 stdenv.mkDerivation (finalAttrs: {
   pname = "strata";
-  version = "0.2.12";
+  version = "0.2.35";
 
+  # The engine is in engine/ and the Python CLI and server in terminal/.
+  # ggml is vendored in engine/third_party/strata-ggml, so the build fetches
+  # nothing.
   src = fetchFromGitHub {
     owner = "Niko1221";
     repo = "Strata";
     tag = "v${finalAttrs.version}";
-    hash = "sha256-iMjGRmrr2luO7O0x5QF4iIWpOVRQp1mlSeTWFDGZEVo=";
+    hash = "sha256-bp+aKZLT3U07ir1NUPDi9M4LKriXSrNRis7QZAyBzLk=";
   };
+
+  cmakeDir = "../engine";
 
   nativeBuildInputs = [
     cmake
     ninja
-    git
     makeWrapper
     rocmPackages.clr
   ];
@@ -69,15 +64,15 @@ stdenv.mkDerivation (finalAttrs: {
     (lib.cmakeBool "STRATA_ENABLE_HIP" true)
     (lib.cmakeBool "STRATA_ENABLE_CUDA" false)
     (lib.cmakeBool "STRATA_BUILD_TESTS" false)
-    (lib.cmakeBool "STRATA_PREFILL_MMQ" true)
-    (lib.cmakeBool "STRATA_Q6K_EXPERTS" true)
-    (lib.cmakeBool "STRATA_MMQ_KQUANTS" true)
+    # Upstream's release builds. On Linux this only sets the AVX2 baseline of
+    # ggml; the CPU expert pool picks its kernels at run time.
+    (lib.cmakeBool "STRATA_PORTABLE" true)
     (lib.cmakeFeature "CMAKE_HIP_ARCHITECTURES" (lib.concatStringsSep ";" gpuTargets))
     (lib.cmakeFeature "CMAKE_HIP_COMPILER" "${rocmPackages.clr.hipClangPath}/clang++")
-    (lib.cmakeFeature "STRATA_GGML_DIR" "${llamaCpp}")
   ];
 
   # Only the GPU-facing executables are needed; the rest are tools and tests.
+  # Control asks strata-device which cards the engine can use.
   ninjaFlags = [
     "strata"
     "strata-device"
@@ -88,12 +83,19 @@ stdenv.mkDerivation (finalAttrs: {
 
     share=$out/share/strata
     mkdir -p $share
-    cp -r ../strata.py ../setup.py ../strata_cli ../strata_control ../serve ../bin ../data ../tools ../ref ../packaging ../integrations $share/
+    cp -r ../terminal/{strata.py,setup.py,strata_cli,strata_control,serve,bin,data,tools,ref,integrations} $share/
+    # Model preparation's gguf-py, frozen at the pinned llama.cpp commit,
+    # which tools/_paths.py looks for beside tools/.
+    mkdir -p $share/third_party
+    cp -r ../engine/third_party/strata-gguf-py $share/third_party/
     chmod -R u+w $share
-    rm -f $share/bin/strata.cmd $share/bin/strata.ps1
-    echo ${finalAttrs.version} > $share/VERSION
+    rm -f $share/bin/strata.cmd $share/bin/*.ps1
 
-    engineVersion=$(sed -n 's/^project(strata VERSION \([0-9.]*\).*/\1/p' ../CMakeLists.txt)
+    # Control's version, which a source checkout reads from the engine's
+    # CMakeLists.txt; the app's version is the release tag.
+    engineVersion=$(sed -n 's/^project(strata VERSION \([0-9.]*\).*/\1/p' ../engine/CMakeLists.txt)
+    echo $engineVersion > $share/VERSION
+
     install -Dm755 strata strata-device ${finalAttrs.passthru.vision}/bin/strata-vision \
       -t $share/components/engine/$engineVersion-linux-x86_64-hip
 
@@ -130,24 +132,21 @@ stdenv.mkDerivation (finalAttrs: {
   '';
 
   passthru = {
-    # Strata's model preparation reads GGUF files with this checkout's gguf-py.
-    inherit llamaCpp;
-
-    # The CPU picture reader, which Strata looks for beside the engine. This
-    # is upstream's portable AVX2 build: ggml's CPU flash attention needs the
-    # encoder's head size to be a multiple of the vector width, so an AVX-512
-    # build reads pictures more slowly.
+    # The CPU picture reader, which Strata looks for beside the engine. It is
+    # Strata's own reader and needs no llama.cpp. This is upstream's portable
+    # AVX2 build: an AVX-512 build reads pictures more slowly.
     vision = stdenv.mkDerivation {
       pname = "strata-vision";
       inherit (finalAttrs) version src;
-      sourceRoot = "${finalAttrs.src.name}/tools/vision";
+      # Its CMakeLists.txt also reads engine/ from the same checkout.
+      sourceRoot = "${finalAttrs.src.name}/terminal/tools/vision";
 
       nativeBuildInputs = [
         cmake
         ninja
       ];
 
-      cmakeFlags = [ (lib.cmakeFeature "LLAMA_DIR" "${llamaCpp}") ];
+      cmakeFlags = [ (lib.cmakeBool "STRATA_PORTABLE" true) ];
       ninjaFlags = [ "strata-vision" ];
 
       installPhase = ''
