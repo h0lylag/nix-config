@@ -1,4 +1,4 @@
-# Colossus - AI container. Runs linglong, a ZeroClaw agent on Discord that uses
+# Colossus - AI container. Runs a ZeroClaw agent ("assistant") on Discord that uses
 # coagulation's CPU model (llama-swap on :8090, reachable over Tailscale only).
 #
 # ZeroClaw comes from nixpkgs-unstable. nixpkgs has no ZeroClaw NixOS module, so
@@ -38,7 +38,7 @@
           schema_version = 3;
 
           # Every tool schema is prefilled on every request, which is slow on
-          # a CPU model: offer only what linglong needs. No shell.
+          # a CPU model: offer only what the agent needs. No shell.
           tools.optional = tools;
 
           providers.models.llamacpp.coag = {
@@ -55,26 +55,26 @@
             workspace_only = true;
           };
 
-          agents.linglong = {
+          agents.assistant = {
             model_provider = "llamacpp.coag";
             risk_profile = "chat";
-            channels = [ "discord.linglong" ];
+            channels = [ "discord.assistant" ];
             # The reply-intent classifier is a second model call per message;
             # on the CPU model it only times out after 5 s.
             precheck.enabled = false;
           };
 
-          channels.discord.linglong = {
+          channels.discord.assistant = {
             enabled = true;
             mention_only = false;
             bot_token = "$DISCORD_BOT_TOKEN";
           };
 
-          # Only the owner may talk to linglong. The ID lives in the secret so
+          # Only the owner may talk to the agent. The ID lives in the secret so
           # it stays out of this public repository.
           peer_groups.owner = {
-            channel = "discord.linglong";
-            agents = [ "linglong" ];
+            channel = "discord.assistant";
+            agents = [ "assistant" ];
             external_peers = [ "$DISCORD_OWNER_ID" ];
           };
         };
@@ -106,7 +106,7 @@
           mode = "0400";
         };
 
-        # The shared private persona, used as linglong's SOUL.md.
+        # The shared private persona, used as the agent's SOUL.md.
         sops.secrets.personality = {
           sopsFile = ../../../../secrets/personality.md;
           format = "binary";
@@ -117,7 +117,7 @@
         systemd.tmpfiles.rules = [ "d ${stateDir} 0750 zeroclaw zeroclaw -" ];
 
         systemd.services.zeroclaw = {
-          description = "ZeroClaw agent runtime (linglong)";
+          description = "ZeroClaw agent runtime";
           wantedBy = [ "multi-user.target" ];
           wants = [ "network-online.target" ];
           after = [
@@ -140,7 +140,7 @@
             envsubst '$DISCORD_BOT_TOKEN $DISCORD_OWNER_ID' < ${configFile} > ${stateDir}/config.toml.tmp
             mv -f ${stateDir}/config.toml.tmp ${stateDir}/config.toml
             install -D -m 0400 ${config.sops.secrets.personality.path} \
-              ${stateDir}/agents/linglong/workspace/SOUL.md
+              ${stateDir}/agents/assistant/workspace/SOUL.md
           '';
 
           serviceConfig = {
