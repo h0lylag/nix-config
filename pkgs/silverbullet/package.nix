@@ -5,6 +5,7 @@
   rustPlatform,
   replaceVars,
   versionCheckHook,
+  nix-update-script,
 }:
 
 rustPlatform.buildRustPackage (finalAttrs: {
@@ -62,7 +63,15 @@ rustPlatform.buildRustPackage (finalAttrs: {
   versionCheckProgramArg = "version";
   doInstallCheck = true;
 
-  passthru.updateScript = ./update.sh;
+  # nix-update also refreshes cargoHash; the frontend's npmDepsHash needs the
+  # subpackage.
+  passthru.updateScript = nix-update-script {
+    extraArgs = [
+      "--flake"
+      "--subpackage"
+      "frontend"
+    ];
+  };
 
   meta = {
     changelog = "https://github.com/silverbulletmd/silverbullet/blob/${finalAttrs.version}/docs/CHANGELOG.md";
