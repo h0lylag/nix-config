@@ -4,7 +4,7 @@ let
   # disabled.
   containerModules = {
     "5teak" = ./5teak;
-    "cortana" = ./cortana;
+    "colossus" = ./colossus;
     "imgcat" = ./imgcat;
     "lmdaf-auth" = ./lmdaf-auth;
     "lockout" = ./lockout;

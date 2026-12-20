@@ -7,7 +7,6 @@
     inherit (inputs)
       NixVirt
       nix-minecraft
-      hermes-agent
       prism
       ;
   };
