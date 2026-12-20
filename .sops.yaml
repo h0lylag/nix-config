@@ -56,9 +56,6 @@ keys:
   # 5teak container host
   - &host_5teak age14wgjws8fduwl49njmxzy43rfqz7qus6d0avawqtawg8fvvnfk9zs5epzsz
 
-  # Cortana container host
-  - &host_cortana age1k67qn30rygxv006qpqr4guj0pe2g8c5tvvg64lvqw2l547yrvdgqpqjz7z
-
   # Colossus container host (post-quantum hybrid key, pre-generated before first boot)
   - &host_colossus age1pq1v9gz0gg90zlkxcvpg2erexnytat3th89qsw0cpg3279tu4xzcnz6m5apd5wvweq9catwf6gu9vper2dzrz3g3fgpzyugxvje8u2t2xw43rxpj9yxldf8z96p3yg9ghfs2vjh9z4kqdtg09sf30q4thxqvej8sjeeq6vrgq5c4amh04gmywrf3qec2v0s4jvx66nn0mzms3ct49ckzzwcj59fk933u989vjd80ztmwpp5tqyx3eeqyrtcylkxzak3qjqess5yv0fgx4rxnt5tc8a0q5l0p4z0erunpsz6vpk9jv3a6z37n5shgcxqr2u8hxjzkfl0tv2kfu3560mj2k79de6g3r0lpjx8d2ajsezs2wnxjys8vzy8uqluk4nkvzwxt8se867dxfsc2x8rsw3r2eujrh2k5zxned3fyaca2ky6quv53up6k06qzj6kj5vp55m8e5f23skttxjuhv6ahsjl3x5y53jrz80z5yjxgnyn572ksju6dwgzfey2n7lh3v0yspn5kyesf75s58u8jqvktw9n8wfrdz72gsykk55mcnhagg74zx727uwf02u9hwfce0d0yfqagcv9m7xruljr7uh2gsyl9zr9pztgk2juv7gfxnjmhv2hxuahjny9n3qa6kvyt5l2ztgapx3qs63r06kqnedv8ththxvsxzyzkww5g5mw3v2zmfsxt7xddx6umgw6366cphsmp645xrnlv4ztaj6qr6cfswfjwgtnjw38qzpupzj4gfsd4tcgttv6f22t03gfy48h2wqakquep5afxa98f9mg0dxs325ydp2e6t6gyp6dy5sczs93z9605pqh8kmej8sx8nvghfhv3u6a0ysut79y0q9wcy3mwze0mfddwefc8022gf4xvthuwjarvy9trzzkm0drjh9xv3jkxy75xzq06a5uma53dxepqpqxav3ek4n38ntvzkzqha3y3nr7qdga0jvfcza9sg8zngm6jvkdny0zzadjpnrx2ynjfnt743r3xgxm9trwcpfuvxxs8kg602lwc68zjskfh52vgu4hgqk0g64rwvv6gdmzfgp30ahfsjavclqtqpmw9xwx7frfk07nkxaujya55zuwmgn8xmrhh3yxpd0pxlqwyzgquu40745me2qxgh6szzvlxs5qvesj30su7u66vgypevkj6v4kcu9jkqxt4f3mzscr8t0xe257s6zzxudx8605kdcryfr0spngtyr9y26mn93cv4e0g60tgdcumktxlyvjn7a29hu5x3jhyau7xycr3694hd08z5au8nnsxw0qudd2j3jy49jmhsda5smz3s92xwy2m43hlzdr5x92svmn9z8epfqg60kt8h3yycx9pf3estrl9xpg0vn6eqzhygy34znrhz04696eas720zscc2jnpndm0gxpxsngrs3c4pyrfd40gatcjf7hgvell6e6wnqg9dkj5qcv2a4p7am22q6zwpxqhyq65mmc6yc224365kkpu2srgraljd4vkyqmnmqtmn5pcmyyckmtpgu9z2hjckuklpvpewa2ecghwua8gjf0uknv97puryxhfq2ej8vq2fgl72gf9edeqm96xu2wptm5lzd23wc62mfq399t3cy0vg425z55zgvzwgevs72s02u0y9p2v6yge7uemquffxxzxn6erfhe746z2xqau5drxlcn0c3tfwrj8snp2v904jujzrdsp8rqcpugzkdz5jet5f43txhmteleg50afwcqs3q6txz3jv6fslkqzlkmpv75cgvy8lw9mkayhqdv4jusmsz9sav8pen6ljehkatly2y7lnx4tcm9uz8kchjdcew2zw62kgmy8s2cx3d044d7fc5334778gfwf7ankclkq84fz7rzfcy2xr2d8mqcntt7rf2za0a0xlf8smf3t0vkwghwkd3r
 
@@ -176,15 +173,21 @@ creation_rules:
         - *host_midship
         - *host_5teak
 
-  # cortana
-  - path_regex: ^secrets/cortana\.env$
+  # colossus
+  - path_regex: ^secrets/colossus\.env$
     key_groups:
       - age:
         - *admin
-        - *host_cortana
+        - *host_colossus
 
-  # colossus
-  - path_regex: ^secrets/colossus\.env$
+  # colossus briefing collector: iDRAC login (dotenv) and SSH key (binary)
+  - path_regex: ^secrets/hldc\.env$
+    key_groups:
+      - age:
+        - *admin
+        - *host_colossus
+
+  - path_regex: ^secrets/hldc-ssh-key$
     key_groups:
       - age:
         - *admin

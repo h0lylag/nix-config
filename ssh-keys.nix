@@ -6,6 +6,7 @@
 #
 #   base.nix, users/chris: admin logins for root and chris on hosts.
 #   container-base.nix, zanzibar: chris inside containers.
+#   coagulation, container-base.nix: hldc@colossus, the briefing collector.
 #   distributed-build.nix: build clients (`nix-ssh`) and the builder host key.
 #   base.nix: programs.ssh.knownHosts from `hosts`.
 #   5teak: the Prism release SFTP account.
@@ -49,6 +50,9 @@
 
   # Automation keys whose private halves live outside this flake.
   ci = {
+    # The briefing collector in colossus; private half in secrets/hldc-ssh-key.
+    "hldc@colossus" =
+      "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHyJnVMmQBuN/vQzWCitGRDq9BbMQuVAi90MOfcuDS7s hldc@colossus";
     prism-release = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIG9NHsBpx/YIdpCKZwAKmfQ9U2XC7LX8MZG1YAvXaByI prism-release-ci";
   };
 }

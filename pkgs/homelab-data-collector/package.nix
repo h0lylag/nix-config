@@ -8,8 +8,8 @@ python3Packages.buildPythonApplication rec {
   version = "0.1.0";
 
   src = builtins.fetchGit {
-    url = "ssh://git@github.com/h0lylag/homelab-data-collector.git";
-    rev = "c3048ed84fb06d05a2f7a44e4f696b1fa4923b50";
+    url = "https://github.com/h0lylag/homelab-data-collector.git";
+    rev = "a15150c9eb5d46ffb7fbdff79014e7c7b74063c1";
   };
 
   pyproject = true;
@@ -20,7 +20,7 @@ python3Packages.buildPythonApplication rec {
   doCheck = false;
 
   meta = with lib; {
-    description = "Homelab collectors, state storage, and Hermes reports";
+    description = "Homelab collectors, state storage, and chat briefings";
     homepage = "https://github.com/h0lylag/homelab-data-collector";
     platforms = platforms.linux;
     mainProgram = "hldc";

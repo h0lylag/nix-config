@@ -1,9 +1,16 @@
 # Colossus - AI container. Runs a ZeroClaw agent ("assistant") on Discord that uses
-# coagulation's CPU model (llama-swap on :8090, reachable over Tailscale only).
+# coagulation's CPU model (llama-swap on :8090, reachable over Tailscale only),
+# and the twice-daily homelab briefing.
 #
 # ZeroClaw comes from nixpkgs-unstable. nixpkgs has no ZeroClaw NixOS module, so
 # the service below is written here: it renders config.toml from `settings`,
 # fills secrets in from the sops env file at start, and runs `zeroclaw daemon`.
+#
+# Briefing: hldc-brief (user hldc) collects homelab state over SSH and writes
+# the brief; hldc-post (user zeroclaw) sends it with `zeroclaw channel send`.
+# The users are split so the agent cannot read hldc's SSH key or iDRAC login,
+# and hldc cannot read the bot token. ZeroClaw's own cron is not used: it kills
+# shell jobs after 120 s, and a cold model load plus collection can take longer.
 { ... }:
 
 {
@@ -24,7 +31,10 @@
       }:
       let
         zeroclaw = pkgs.unstable.zeroclaw;
+        hldc = pkgs.local.homelab-data-collector;
         stateDir = "/var/lib/zeroclaw";
+        hldcDir = "/var/lib/hldc";
+        brief = "${hldcDir}/brief.md";
         tools = [
           "web_fetch"
           "file_read"
@@ -79,6 +89,31 @@
           };
         };
         configFile = (pkgs.formats.toml { }).generate "zeroclaw-config.toml" settings;
+
+        hardening = {
+          NoNewPrivileges = true;
+          PrivateTmp = true;
+          PrivateDevices = true;
+          ProtectSystem = "strict";
+          ProtectHome = true;
+          ProtectKernelTunables = true;
+          ProtectKernelModules = true;
+          ProtectKernelLogs = true;
+          ProtectControlGroups = true;
+          ProtectClock = true;
+          ProtectHostname = true;
+          RestrictSUIDSGID = true;
+          RestrictRealtime = true;
+          RestrictNamespaces = true;
+          RestrictAddressFamilies = [
+            "AF_INET"
+            "AF_INET6"
+            "AF_UNIX"
+          ];
+          LockPersonality = true;
+          SystemCallArchitectures = "native";
+          CapabilityBoundingSet = [ "" ];
+        };
       in
       {
         networking.interfaces.eth0.useDHCP = false;
@@ -89,16 +124,28 @@
           }
         ];
 
-        environment.systemPackages = [ zeroclaw ];
+        environment.systemPackages = [
+          zeroclaw
+          hldc
+        ];
 
         users.users.zeroclaw = {
           isSystemUser = true;
           group = "zeroclaw";
+          # Reads the finished brief.
+          extraGroups = [ "hldc" ];
           home = stateDir;
         };
         users.groups.zeroclaw = { };
 
-        # DISCORD_BOT_TOKEN and DISCORD_OWNER_ID.
+        users.users.hldc = {
+          isSystemUser = true;
+          group = "hldc";
+          home = hldcDir;
+        };
+        users.groups.hldc = { };
+
+        # DISCORD_BOT_TOKEN, DISCORD_OWNER_ID and BRIEF_CHANNEL_ID.
         sops.secrets.colossus-env = {
           sopsFile = ../../../../secrets/colossus.env;
           format = "dotenv";
@@ -114,7 +161,27 @@
           mode = "0400";
         };
 
-        systemd.tmpfiles.rules = [ "d ${stateDir} 0750 zeroclaw zeroclaw -" ];
+        # IDRAC_HOST, IDRAC_USER and IDRAC_PASS; optionally GITHUB_TOKEN.
+        sops.secrets.hldc-env = {
+          sopsFile = ../../../../secrets/hldc.env;
+          format = "dotenv";
+          owner = "hldc";
+          mode = "0400";
+        };
+
+        # Private half of sshKeys.users."hldc@colossus": logs in as chris on
+        # coagulation and its containers to read service and SMART state.
+        sops.secrets.hldc-ssh-key = {
+          sopsFile = ../../../../secrets/hldc-ssh-key;
+          format = "binary";
+          owner = "hldc";
+          mode = "0400";
+        };
+
+        systemd.tmpfiles.rules = [
+          "d ${stateDir} 0750 zeroclaw zeroclaw -"
+          "d ${hldcDir} 0750 hldc hldc -"
+        ];
 
         systemd.services.zeroclaw = {
           description = "ZeroClaw agent runtime";
@@ -143,7 +210,7 @@
               ${stateDir}/agents/assistant/workspace/SOUL.md
           '';
 
-          serviceConfig = {
+          serviceConfig = hardening // {
             User = "zeroclaw";
             Group = "zeroclaw";
             EnvironmentFile = config.sops.secrets.colossus-env.path;
@@ -151,32 +218,91 @@
             WorkingDirectory = stateDir;
             Restart = "on-failure";
             RestartSec = "5s";
-
-            NoNewPrivileges = true;
-            PrivateTmp = true;
-            PrivateDevices = true;
-            ProtectSystem = "strict";
-            ProtectHome = true;
             ReadWritePaths = [ stateDir ];
-            ProtectKernelTunables = true;
-            ProtectKernelModules = true;
-            ProtectKernelLogs = true;
-            ProtectControlGroups = true;
-            ProtectClock = true;
-            ProtectHostname = true;
-            RestrictSUIDSGID = true;
-            RestrictRealtime = true;
-            RestrictNamespaces = true;
-            RestrictAddressFamilies = [
-              "AF_INET"
-              "AF_INET6"
-              "AF_UNIX"
-            ];
-            LockPersonality = true;
-            SystemCallArchitectures = "native";
-            CapabilityBoundingSet = [ "" ];
             UMask = "0077";
           };
+        };
+
+        # Collect, then write the brief. A failed run leaves no brief behind,
+        # so hldc-post reports the failure instead of resending an old one.
+        systemd.services.hldc-brief = {
+          description = "Collect homelab state and write the briefing";
+          wants = [ "network-online.target" ];
+          after = [
+            "network-online.target"
+            "tailscaled.service"
+          ];
+          unitConfig.ConditionPathExists = config.sops.secrets.hldc-env.path;
+          environment.HLDC_STATE_DB = "${hldcDir}/state.sqlite3";
+          path = [
+            hldc
+            pkgs.openssh
+            pkgs.coreutils
+          ];
+          preStart = ''
+            rm -f ${brief}
+            install -d -m 0700 ${hldcDir}/.ssh
+            install -m 0600 ${config.sops.secrets.hldc-ssh-key.path} ${hldcDir}/.ssh/id_ed25519
+          '';
+          script = ''
+            hldc collect > /dev/null
+            hldc brief > ${brief}.tmp
+            mv -f ${brief}.tmp ${brief}
+          '';
+          serviceConfig = hardening // {
+            Type = "oneshot";
+            User = "hldc";
+            Group = "hldc";
+            EnvironmentFile = config.sops.secrets.hldc-env.path;
+            WorkingDirectory = hldcDir;
+            ReadWritePaths = [ hldcDir ];
+            # Group-readable, so zeroclaw can read the brief.
+            UMask = "0027";
+            TimeoutStartSec = "15min";
+          };
+        };
+
+        systemd.services.hldc-post = {
+          description = "Send the homelab briefing to Discord";
+          wants = [ "hldc-brief.service" ];
+          after = [
+            "hldc-brief.service"
+            "zeroclaw.service"
+          ];
+          unitConfig.ConditionPathExists = config.sops.secrets.colossus-env.path;
+          environment.ZEROCLAW_CONFIG_DIR = stateDir;
+          path = [
+            zeroclaw
+            pkgs.coreutils
+            pkgs.findutils
+          ];
+          script = ''
+            # Only a brief from this run counts.
+            if [ -n "$(find ${brief} -mmin -60 2>/dev/null)" ]; then
+              message=$(cat ${brief})
+            else
+              message="⚠️ The briefing failed. In colossus: journalctl -u hldc-brief"
+            fi
+            zeroclaw channel send "$message" \
+              --channel-id discord.assistant --recipient "$BRIEF_CHANNEL_ID"
+          '';
+          serviceConfig = hardening // {
+            Type = "oneshot";
+            User = "zeroclaw";
+            Group = "zeroclaw";
+            EnvironmentFile = config.sops.secrets.colossus-env.path;
+            WorkingDirectory = stateDir;
+            ReadWritePaths = [ stateDir ];
+            UMask = "0077";
+          };
+        };
+
+        systemd.timers.hldc-post = {
+          wantedBy = [ "timers.target" ];
+          timerConfig.OnCalendar = [
+            "*-*-* 07:00:00 America/Los_Angeles"
+            "*-*-* 18:00:00 America/Los_Angeles"
+          ];
         };
       };
   };

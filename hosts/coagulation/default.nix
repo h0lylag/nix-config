@@ -172,6 +172,12 @@
 
           users.groups.media.gid = 1300;
 
+          # The briefing collector in colossus reads host service and SMART
+          # state as chris (see hosts/coagulation/containers/colossus).
+          users.users.chris.openssh.authorizedKeys.keys = [
+            (import ../../ssh-keys.nix).ci."hldc@colossus"
+          ];
+
           systemd.tmpfiles.rules = [
             "z /mnt/hdd-pool/main        2775  chris          media     -  -"
             "z /mnt/nvme-pool/scratch    2775  chris          media     -  -"

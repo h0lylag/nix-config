@@ -46,12 +46,13 @@ in
         imports = [ (den.lib.aspects.resolve "user" den.aspects.chris) ];
         extraGroups = [ "media" ];
         # Extra keys for container accounts only; the Den user entity keeps its
-        # own key set for hosts. homelab-data-collector SSHes to each container
-        # from backwash. coagulation hosts the containers and can already enter
-        # them as root, so its key adds no reach beyond that host.
+        # own key set for hosts. coagulation hosts the containers and can
+        # already enter them as root, so its key adds no reach beyond that
+        # host. The briefing collector in colossus SSHes to each container.
         openssh.authorizedKeys.keys = [
           sshKeys.users."chris@backwash"
           sshKeys.users."chris@coagulation"
+          sshKeys.ci."hldc@colossus"
         ];
       };
 
