@@ -3,6 +3,7 @@
   writeShellApplication,
   coreutils,
   gnused,
+  gnugrep,
   vulkan-loader,
   wayland,
   libx11,
@@ -28,6 +29,7 @@ writeShellApplication {
   runtimeInputs = [
     coreutils
     gnused
+    gnugrep
     pengvin
   ];
 
@@ -118,7 +120,11 @@ writeShellApplication {
         install -m644 "${pengvin}/lib/$lib" "$mods/$m/$lib"
       done
       if [[ ! -e "$mods/.pengvin/state.toml" ]]; then
-        printf '[enabled]\ncheat-menu = true\nvillain-wear = false\n' > "$mods/.pengvin/state.toml"
+        printf '[enabled]\nKerosene = true\ncheat-menu = true\nvillain-wear = false\n' > "$mods/.pengvin/state.toml"
+      elif ! grep -q '^"\?Kerosene"\? *=' "$mods/.pengvin/state.toml"; then
+        # The loader treats a mod with no entry as off. Add Kerosene when the file
+        # has no line for it, and leave an explicit false alone.
+        sed -i '/^\[enabled\]/a Kerosene = true' "$mods/.pengvin/state.toml"
       fi
     }
 

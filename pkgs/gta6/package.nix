@@ -12,7 +12,7 @@
 
 let
   pname = "gta6";
-  version = "0-unstable-2026-12-18";
+  version = "0-unstable-2026-12-19";
 
   # relic's 970 EVO data disk, so the ~240 GiB install stays off the boot
   # drive. GTA6_DIR overrides it.
@@ -30,8 +30,8 @@ let
         src = fetchFromRadicle {
           seed = "iris.radicle.network";
           repo = "rad:z2K8fticzSEZb5PF9YDFk2GHY3V3b";
-          rev = "bf8b867d61cf02a8379d2eae67941a0b53b10f5e";
-          hash = "sha256-maXs5cQdZXQNJcaX6itrvJkVzh7WykXi1qflT6v/Dz8=";
+          rev = "bd66bedcb0c35edd55cee7e90a3a0a9e207dce47";
+          hash = "sha256-+ActWcf2rV1nOIIDdbHGiRLF94sw0rfBeuM0vv3Jc4s=";
         };
         cargoHash = "sha256-uubSKX+hFQ3NqdDHeUc1v9jNzfJHCbW6IFmzoUn/3Gw=";
       };
@@ -40,14 +40,14 @@ let
     pengvin-unstable = callPackage ./runtime/pengvin.nix {
       description = "PengVIn unstable: mod loader with Kerosene, Cheat Menu, Villain Wear";
       pengvin = callPackage ./build/pengvin.nix {
-        version = "0.3.0-unstable-2026-12-18";
+        version = "0.3.0-unstable-2026-12-19";
         src = fetchFromRadicle {
           seed = "iris.radicle.network";
           repo = "rad:z2K8fticzSEZb5PF9YDFk2GHY3V3b";
-          rev = "0d45d77f6ebfb53b64775b1286a5e1f7c1e013d7";
-          hash = "sha256-V0Xdw+qoBsgy33XMAL9HxfC47ITPjc/82aS8CZMpFhk=";
+          rev = "1fce0e4197be672b726489cf843772180e146ce9";
+          hash = "sha256-NJqwBjnoL1bHEb0mCRFjMDinadZeQZFYpIrlrmuPkX8=";
         };
-        cargoHash = "sha256-NctZJ0TJx3gddtaNlcITbEmt1WpYkjpre0IugIM7GEk=";
+        cargoHash = "sha256-vWyXqjrK8fzyqrbogejDWf296CHKPwJz4kj34TflSVc=";
       };
     };
   };
