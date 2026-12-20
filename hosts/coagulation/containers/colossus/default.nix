@@ -161,6 +161,10 @@
         };
         users.groups.zeroclaw = { };
 
+        # chris reads the agent's sessions and runtime trace for debugging,
+        # without sudo. config.toml (with the bot token) stays 0600.
+        users.users.chris.extraGroups = [ "zeroclaw" ];
+
         users.users.hldc = {
           isSystemUser = true;
           group = "hldc";
@@ -229,6 +233,8 @@
             umask 077
             envsubst '$DISCORD_BOT_TOKEN $DISCORD_OWNER_ID' < ${configFile} > ${stateDir}/config.toml.tmp
             mv -f ${stateDir}/config.toml.tmp ${stateDir}/config.toml
+            # Group-readable data (sessions, trace, memory) for chris.
+            if [ -d ${stateDir}/data ]; then chmod -R g+rX ${stateDir}/data; fi
             install -D -m 0400 ${config.sops.secrets.personality.path} \
               ${stateDir}/agents/assistant/workspace/SOUL.md
           '';
@@ -242,7 +248,8 @@
             Restart = "on-failure";
             RestartSec = "5s";
             ReadWritePaths = [ stateDir ];
-            UMask = "0077";
+            # New files group-readable; config.toml is written under umask 077.
+            UMask = "0027";
           };
         };
 
