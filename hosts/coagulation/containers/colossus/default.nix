@@ -1,5 +1,5 @@
 # Colossus - AI container. Runs a ZeroClaw agent ("assistant") on Discord that uses
-# coagulation's CPU model (llama-swap on :8090, reachable over Tailscale only),
+# OmniRoute's Free-tokens combo when configured, otherwise local llama-swap,
 # and the twice-daily homelab briefing.
 #
 # ZeroClaw comes from nixpkgs-unstable. nixpkgs has no ZeroClaw NixOS module, so
@@ -112,6 +112,24 @@
           };
         };
         configFile = (pkgs.formats.toml { }).generate "zeroclaw-config.toml" settings;
+        # Free-tokens can send the agent's context to cloud providers. Keep
+        # the direct CPU configuration until an inference key is provisioned.
+        omniConfigFile = (pkgs.formats.toml { }).generate "zeroclaw-omniroute.toml" (
+          settings
+          // {
+            providers.models.custom.omniroute = {
+              uri = "http://coagulation.tail97ca.ts.net:20128/v1";
+              model = "Free-tokens";
+              api_key = "$OMNIROUTE_API_KEY";
+              wire_api = "chat_completions";
+              native_tools = true;
+              timeout_secs = 1800;
+            };
+            agents.assistant = settings.agents.assistant // {
+              model_provider = "custom.omniroute";
+            };
+          }
+        );
 
         hardening = {
           NoNewPrivileges = true;
@@ -172,9 +190,10 @@
         };
         users.groups.hldc = { };
 
-        # DISCORD_BOT_TOKEN, DISCORD_OWNER_ID and BRIEF_CHANNEL_ID.
+        # DISCORD_BOT_TOKEN, DISCORD_OWNER_ID, BRIEF_CHANNEL_ID and optional OMNIROUTE_API_KEY.
         sops.secrets.colossus-env = {
           sopsFile = ../../../../secrets/colossus.env;
+          restartUnits = [ "zeroclaw.service" ];
           format = "dotenv";
           owner = "zeroclaw";
           mode = "0400";
@@ -231,10 +250,21 @@
           ];
           preStart = ''
             umask 077
-            envsubst '$DISCORD_BOT_TOKEN $DISCORD_OWNER_ID' < ${configFile} > ${stateDir}/config.toml.tmp
+            template=${configFile}
+            if [ -n "''${OMNIROUTE_API_KEY:-}" ]; then
+              template=${omniConfigFile}
+            fi
+            envsubst '$DISCORD_BOT_TOKEN $DISCORD_OWNER_ID $OMNIROUTE_API_KEY' < "$template" > ${stateDir}/config.toml.tmp
             mv -f ${stateDir}/config.toml.tmp ${stateDir}/config.toml
-            # Group-readable data (sessions, trace, memory) for chris.
-            if [ -d ${stateDir}/data ]; then chmod -R g+rX ${stateDir}/data; fi
+            # Undo permissions from older starts. ZeroClaw rejects a shared lifecycle lock.
+            data=${stateDir}/data
+            for file in "$data/.lifecycle/config-lifecycle.lock" "$data/gateway-admin.token"; do
+              if [ -f "$file" ]; then chmod 0600 "$file"; fi
+            done
+            # Share only diagnostic data with chris, never the entire data tree.
+            for path in "$data/sessions" "$data/memory" "$data/state/runtime-trace.jsonl"; do
+              if [ -e "$path" ]; then chmod -R g+rX "$path"; fi
+            done
             install -D -m 0400 ${config.sops.secrets.personality.path} \
               ${stateDir}/agents/assistant/workspace/SOUL.md
           '';
