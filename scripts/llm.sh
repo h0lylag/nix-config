@@ -1,0 +1,114 @@
+#!/usr/bin/env bash
+# Direct chat with the tailnet models. Requires Bash, curl, jq and coreutils.
+set -euo pipefail
+
+usage() {
+  cat <<'HELP'
+Usage: ./scripts/llm.sh TARGET [-t EFFORT] [-p|--personality] [PROMPT ...]
+Flags may appear in any order; use -- to make the rest literal prompt text.
+  relic              Strata Qwen3.8    off, low, medium, xhigh
+  coag|coagulation   CPU Qwen3.6       off, on
+  relic-maya         Maya GLM-5.3      low, high, max
+Defaults: relic medium, coag/coagulation off, relic-maya server default.
+-p|--personality sends PERSONALITY.md as a system message (off by default).
+Pipe text for a one-shot request, or
+start with no prompt for interactive chat. /clear resets, /quit exits.
+HELP
+}
+
+target=
+personality=no
+thinking=
+prompt=()
+while (( $# )); do
+  case $1 in
+    -h|--help) usage; exit 0 ;;
+    -p|--personality) personality=yes; shift ;;
+    -t|--thinking) thinking=${2-}; shift 2 ;;
+    --) shift; prompt+=("$@"); set -- ;;
+    relic|relic-maya|coag|coagulation)
+      if (( ${#prompt[@]} )); then prompt+=("$1"); shift
+      elif [[ -z $target ]]; then target=$1; shift
+      else usage >&2; exit 2; fi ;;
+    -*)
+      if (( ${#prompt[@]} )) || [[ $1 == -*?* ]]; then prompt+=("$@"); set --
+      else prompt+=("$1"); shift; fi ;;
+    *) prompt+=("$1"); shift ;;
+  esac
+done
+case $target in
+  relic) host=relic.tail97ca.ts.net:8081; model=qwen3.8-flash-next-iq3_s ;;
+  relic-maya) host=relic.tail97ca.ts.net:8099; model=glm-5.3-flash ;;
+  coag|coagulation) host=coagulation.tail97ca.ts.net:8090; model=qwen3.6-35b ;;
+  *) usage >&2; exit 2 ;;
+esac
+
+case $target in
+  relic) options='{"reasoning_effort":"medium"}' ;;
+  coag|coagulation) options='{"reasoning_effort":"none"}' ;;
+  relic-maya) options='{}' ;;
+esac
+case $target:$thinking in
+  :off|relic:off|coag:off|coagulation:off) options='{"reasoning_effort":"none"}' ;;
+  coag:on|coagulation:on) options='{"chat_template_kwargs":{"enable_thinking":true}}' ;;
+  relic:low|relic:medium|relic:xhigh|relic-maya:low|relic-maya:high|relic-maya:max)
+    options=$(jq -n --arg effort "$thinking" '{reasoning_effort:$effort}') ;;
+  relic:|relic-maya:|coag:|coagulation:) ;;
+  *) usage >&2; exit 2 ;;
+esac
+
+personality_file=/run/secrets/personality
+if [[ $personality == yes && ! -r $personality_file ]]; then
+  echo "Cannot read $personality_file" >&2
+  exit 1
+fi
+base_history='[]'
+if [[ $personality == yes ]]; then
+  base_history=$(jq -n --arg content "$(cat "$personality_file")" '[{role:"system",content:$content}]')
+fi
+history=$base_history
+append() {
+  history=$(printf '%s' "$2" | jq -Rsc --arg role "$1" --slurpfile prev <(printf '%s' "$history") \
+    '$prev[0] + [{role:$role,content:.}]')
+}
+
+stream() {
+  printf '%s' "$history" |
+    jq -c --arg model "$model" --argjson opts "$options" \
+      '$opts + {model:$model,messages:.,stream:true}' |
+    curl -fsSN --connect-timeout 8 -H 'Content-Type: application/json' \
+      --data-binary @- "http://$host/v1/chat/completions" |
+    jq -Rj --unbuffered '
+      sub("\\r$"; "") | select(length > 0 and (startswith(":") | not)) |
+      sub("^data: *"; "") | select(. != "[DONE]") | fromjson |
+      if .error then error(.error.message // .error)
+      else .choices[0].delta.content // empty end'
+}
+
+ask() {
+  local answer
+  [[ -n $1 ]] || { echo "Empty prompt" >&2; return 2; }
+  append user "$1"
+  if [[ $interactive == no ]]; then stream; printf "\n"; return; fi
+  answer=$(stream | tee /dev/tty)
+  printf '\n'
+  [[ -n $answer ]] || { echo "No answer from $target" >&2; return 1; }
+  append assistant "$answer"
+}
+
+interactive=no
+if (( ${#prompt[@]} )); then
+  ask "${prompt[*]}"
+elif [[ ! -t 0 ]]; then
+  ask "$(cat)"
+else
+  interactive=yes
+  while IFS= read -er -p "$target> " line; do
+    case $line in
+      /quit|/exit) break ;;
+      /clear) history=$base_history ;;
+      '') continue ;;
+      *) ask "$line" ;;
+    esac
+  done
+fi
