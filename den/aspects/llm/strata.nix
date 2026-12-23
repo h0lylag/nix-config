@@ -154,9 +154,10 @@ let
     healthCheckTimeout = 7200;
     # An open tab of a model's web page, /upstream/<model>/, asks for these. They must
     # not load its model, or the tab evicts whichever model is in use. The first
-    # pattern is llama-swap's default, which setting this replaces.
+    # pattern is llama-swap's default, which setting this replaces, plus the other
+    # file types the pages use: Strata's asks for an SVG by itself.
     upstream.ignorePaths = [
-      ".*\\.(js|json|css|png|gif|jpg|jpeg|ico|txt)$"
+      ".*\\.(js|mjs|json|css|png|gif|jpg|jpeg|ico|txt|svg|woff2|wasm|webmanifest)$"
       "^/(health|metrics|mcp|api/expert-heat|props|slots|tools)$"
     ];
     # Strata's own output in the journal too, not only llama-swap's.
