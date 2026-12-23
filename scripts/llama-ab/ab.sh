@@ -35,10 +35,10 @@ in <arm>.headroom.
 
 Options:
   --stop-others      stop llama-cpp, strata or maya if one runs
-  --rounds N         decode rounds per arm (3)
+  --rounds N         decode rounds per arm (2)
   --prefill SIZES    fresh-prompt sizes in tokens, comma list or '' (16000,64000)
   --sweep ARM        afterwards, run the per-request arms on ARM's server: six rounds
-                     over SWEEP_KINDS (code,explain,json,refactor)
+                     over SWEEP_KINDS (code,refactor)
   --tune JSON        a per-request arm for --sweep, merged into the request body;
                      repeatable ('{}' is the default arm)
   --agent            after the bench, replay an agent session on each arm (agent.py:
@@ -74,7 +74,7 @@ MEM_MIN_MIB=${MEM_MIN_MIB:-6144}
 SUDO=(sudo)
 [[ -n ${SUDO_ASKPASS:-} ]] && SUDO=(sudo -A)
 
-stop_others=0 rounds=3 prefill=16000,64000 sweep="" tunes=() arms=() agent=0 run_bench=1
+stop_others=0 rounds=2 prefill=16000,64000 sweep="" tunes=() arms=() agent=0 run_bench=1
 while (($#)); do
   case $1 in
     -h | --help) usage; exit 0 ;;
@@ -285,7 +285,7 @@ if [[ -n $sweep ]]; then
   if start_arm "$sweep"; then
     targs=()
     for t in "${tunes[@]}"; do targs+=(--tune "$t"); done
-    bench --label "sweep-$sweep" --rounds 6 --kinds "${SWEEP_KINDS:-code,explain,json,refactor}" \
+    bench --label "sweep-$sweep" --rounds 6 --kinds "${SWEEP_KINDS:-code,refactor}" \
       --prefill "" "${targs[@]}" | tee "$OUT/sweep-$sweep.txt" || true
   fi
   stop_unit

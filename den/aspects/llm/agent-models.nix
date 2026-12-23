@@ -1,7 +1,30 @@
 # Curated coding models. The GPU servers on relic share a device and run
-# one at a time. Keep the CPU fallback available while they are stopped.
+# one at a time; its Strata service loads whichever of its models a request
+# names. Keep the CPU fallback available while they are stopped.
 { llmHost, llmCpuHost }:
 let
+  # Muse Glimmer always thinks; it has no off level.
+  glimmerEffort = {
+    efforts = {
+      low = "low";
+      medium = "medium";
+      high = "high";
+      xhigh = "xhigh";
+    };
+    omp = {
+      thinking = {
+        minLevel = "low";
+        maxLevel = "xhigh";
+        mode = "effort";
+      };
+      compat = {
+        thinkingFormat = "qwen-chat-template";
+        qwenTemplateReasoningEffort = true;
+        supportsReasoningEffort = true;
+        maxTokensField = "max_tokens";
+      };
+    };
+  };
   models = {
     strata = {
       url = "http://${llmHost}:8081/v1";
@@ -35,6 +58,22 @@ let
         off = "none";
       };
     };
+    glimmer = {
+      url = "http://${llmHost}:8081/v1";
+      provider = "Strata Glimmer";
+      id = "glimmer-ud-q4_k_xl";
+      name = "Muse Glimmer 1.5 30B Q4_K_XL (Strata)";
+      output = 65536;
+    }
+    // glimmerEffort;
+    citri = {
+      url = "http://${llmHost}:8081/v1";
+      provider = "Citri";
+      id = "glimmer-int4-citri";
+      name = "Muse Glimmer 1.5 30B INT4 (Citri)";
+      output = 65536;
+    }
+    // glimmerEffort;
     maya = {
       url = "http://${llmHost}:8099/v1";
       provider = "Maya";

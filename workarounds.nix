@@ -16,6 +16,8 @@ let
     pkgs:
     pkgs.lib.strings.hasInfix "wrapPythonPrograms"
       (((pkgs.nanopb.passthru or { }).generator or { }).drvAttrs or { }).installPhase or "";
+  strataVersion = inputs.self.legacyPackages.x86_64-linux.strata.version;
+  citriCoreVersion = inputs.self.legacyPackages.x86_64-linux.citri.core.version;
 in
 {
   flake.workarounds = {
@@ -168,6 +170,37 @@ in
       why = "nanopb's generator now wraps the scripts in its bin/, so bin/nanopb_generator.py is a bash wrapper. chiaki-ng's FindNanopb locates that file by name and hands it to the Python interpreter, which reads shell as Python and fails with a SyntaxError; the overlay runs the wrapper as the program instead.";
       removeWhen = "nixpkgs keeps nanopb's bin/nanopb_generator.py a Python script (NixOS/nixpkgs#599542). The probe only flips when the generator stops wrapping its bin scripts or nanopb moves past 0.4.9.1, so confirm by running python3 on the installed bin/nanopb_generator.py.";
       ready = !(nanopbWrapsGeneratorPy stable) && !(nanopbWrapsGeneratorPy unstable);
+    };
+
+    strata-glimmer-history = {
+      files = [
+        "pkgs/strata/package.nix"
+        "pkgs/strata/glimmer-history.patch"
+      ];
+      why = "Strata trims the line break that ends Muse Glimmer's thinking and closes thinking that hit its limit without <|start|>assistant, so the next turn's prompt differs there and the engine reads the whole conversation again after a long answer.";
+      removeWhen = "upstream has fixed it. The probe only sees that the package moved past 0.2.41, so verify the fix in the new source: server.py no longer strips the thinking it remembers for Glimmer, and muse_dialect.py's WRAP_UP has <|start|>assistant.";
+      ready = strataVersion != "0.2.41";
+    };
+
+    strata-glimmer-image-reuse = {
+      files = [
+        "pkgs/strata/package.nix"
+        "pkgs/strata/glimmer-image-reuse.patch"
+      ];
+      why = "One picture in a Muse Glimmer conversation makes every later turn read all of it again (Niko1221/Strata#10996); the patch is upstream's draft pull request #11011, cut down to the AMD engine's files.";
+      removeWhen = "upstream has fixed it. The probe only sees that the package moved past 0.2.41, so verify that the release includes #11011 or another fix for #10996, and that a chat with a picture still reuses its earlier turns.";
+      ready = strataVersion != "0.2.41";
+    };
+
+    citri-allowed-hosts = {
+      files = [
+        "pkgs/citri/package.nix"
+        "pkgs/citri/allowed-hosts.patch"
+        "den/aspects/llm/strata.nix"
+      ];
+      why = "Citri answers only requests for localhost while it listens there, and llama-swap passes on the name the client used, so every request from the tailnet would get a 400. The patch adds CITRI_ALLOWED_HOSTS.";
+      removeWhen = "Citri can be told which host names to accept, or llama-swap can rewrite the Host header. The probe only sees that Citri's core moved past 0.1.5, so verify in its lib/citri/server.rb.";
+      ready = citriCoreVersion != "0.1.5";
     };
   };
 }

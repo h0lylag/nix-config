@@ -1,0 +1,25 @@
+--- a/lib/citri/server.rb
++++ b/lib/citri/server.rb
+@@ -31,6 +31,13 @@
+       (!port || port.to_i.between?(1, 65535)) && loopback?(name || ipv6)
+     end
+ 
++    # Names in CITRI_ALLOWED_HOSTS (comma-separated) that a reverse proxy in front
++    # of a loopback listener may pass on, with any port.
++    def self.allowed_host?(value)
++      names = ENV.fetch('CITRI_ALLOWED_HOSTS', '').downcase.split(',').map(&:strip)
++      names.include?(value.to_s.b.downcase.sub(/:[0-9]{1,5}\z/, ''))
++    end
++
+     # Why a request to a loopback listener was refused, for the client and the log.
+     def self.refused_host(value)
+       request = value ? "Host #{value.to_s[0, 200].inspect}" : 'A request without Host'
+@@ -43,7 +50,7 @@
+       files = Rack::Files.new(ui)
+       local = host && loopback?(host)
+       lambda do |env|
+-        if local && !local_authority?(env['HTTP_HOST'])
++        if local && !local_authority?(env['HTTP_HOST']) && !allowed_host?(env['HTTP_HOST'])
+           message = refused_host(env['HTTP_HOST'])
+           warn "citri: #{message}"
+           next [400, {'content-type' => 'text/plain'}, ["#{message}\n"]]

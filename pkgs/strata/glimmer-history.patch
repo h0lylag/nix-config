@@ -1,0 +1,56 @@
+Muse Glimmer: keep a conversation reusable from one turn to the next.
+
+The engine reuses a conversation only while the new prompt has the same tokens
+as the last one, and its sliding-window memory can go back about 1,000 tokens.
+Strata trimmed the line break that often ends the model's thinking, and closed
+thinking that hit its limit without <|start|>assistant, so the prompt differed
+right after the thinking and a longer answer meant reading everything again.
+
+--- a/terminal/serve/muse_dialect.py
++++ b/terminal/serve/muse_dialect.py
+@@ -73,7 +73,7 @@
+           "max": "xhigh", "maximum": "xhigh"}
+ OFF_KWARGS = {"reasoning_effort": "low"}
+ # What closes the reasoning channel and opens the answer channel when its budget is spent.
+-WRAP_UP = EOM + LEAD + "user" + MSG
++WRAP_UP = EOM + _START + LEAD + "user" + MSG   # as the model and the template write it: the next prompt has the same tokens
+ WRAP_UP_SHORT = WRAP_UP
+ 
+ 
+--- a/terminal/serve/server.py
++++ b/terminal/serve/server.py
+@@ -7645,6 +7645,8 @@
+ 
+     def _remember_reasoning(self, ids, thinking, content, calls, reasoning):
+         """A finished reply's thinking, kept by its answer for _restore_reasoning, with the decoded end of its prompt."""
++        # Muse's template writes the thinking exactly as it is given, so its line break before <|eom|> has to stay.
++        reasoning = reasoning if self.muse and reasoning.strip() else reasoning.strip()
+         key = self._answer_key(content, calls)
+         if key and not reasoning and thinking:
+             print(f"[strata] reasoning not remembered: the reply ({len(key)} chars) had no thinking", flush=True)
+@@ -7667,10 +7669,15 @@
+         if not self.recent_reasoning:
+             return
+         for i, m in enumerate(messages):
+-            if m.get("role") != "assistant" or (m.get("reasoning_content") or "").strip():
++            sent = (m.get("reasoning_content") or "").strip()
++            if m.get("role") != "assistant" or (sent and not self.muse):
+                 continue
+             key = self._answer_key(m.get("content"), m.get("tool_calls"))
+             r = self._reasoning_for(self.recent_reasoning.get(key), messages[i - 1] if i else None)
++            if sent:                                     # Muse: the client's thinking, with the white space it was written with
++                if r and r.strip() == sent:
++                    m["reasoning_content"] = r
++                continue
+             if r:
+                 m["reasoning_content"] = r
+                 self.recent_reasoning.move_to_end(key)   # a conversation in use keeps its turns' thinking
+@@ -7757,7 +7764,7 @@
+                 elif item[0] == "event" and item[1].kind == "tool_call" and item[1].call is not None:
+                     calls.append(item[1].call)
+                 elif item[0] == "done" and not raw:
+-                    self._remember_reasoning(ids, thinking, "".join(content), calls, "".join(reasoning).strip())
++                    self._remember_reasoning(ids, thinking, "".join(content), calls, "".join(reasoning))
+                 yield item
+         finally:
+             if counted:

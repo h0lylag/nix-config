@@ -1,17 +1,21 @@
-{
-  config,
-  lib,
-  pkgs,
-  ...
-}:
+# relic's Strata service, on port 8081. Strata serves one model per process, so
+# strata.service runs llama-swap, which loads the model a request names and
+# unloads the other one first. Nothing is loaded until the first request. Citri,
+# a second engine for Muse Glimmer, is one of its models too: only one llama-swap
+# can take turns with the GPU.
+{ lib, pkgs, ... }:
 let
   port = 8081;
   stateDir = "/var/lib/strata";
+  # Strata keeps launch choices in its home and reuses them on later starts, so
+  # Glimmer gets its own home rather than inheriting Qwen's engine options.
+  glimmerDir = "${stateDir}/glimmer";
   strata = pkgs.local.strata;
+  tailnetName = "relic.tail97ca.ts.net";
   # Qwen3.8-Flash-Next from ISTA-DASLab. IQ3_S keeps every expert and has the
   # best quality of the four sizes: about 55 GB of RAM plus VRAM once loaded,
   # and an 84 GB download on first start.
-  launchArgs = [
+  qwenArgs = [
     "--family"
     "qwen"
     "--model"
@@ -58,15 +62,138 @@ let
     "cvec-mode=project"
     "--set"
     "cvec-dir=per-layer"
-    # Like llama-server, reachable only over the tailnet and unauthenticated.
-    "--no-api-key"
-    "--access"
-    "tailscale"
-    "--port"
-    (toString port)
-    "--yes"
-    "--no-tui"
   ];
+
+  # Muse Glimmer 1.5 30B, on its own engine. Flags not explained here are as
+  # for Qwen above.
+  glimmerArgs = [
+    "--family"
+    "glimmer"
+    # Meta's 4-bit quantization-aware weights in Unsloth's conversion. The model
+    # is dense, so everything has to fit in VRAM: 14.6 GiB of weights and 1.5 GiB
+    # for the DFlash-2 drafter, which Strata turns on by itself. The first start
+    # downloads 19 GB, picture reader included.
+    "--model"
+    "UD-Q4_K_XL"
+    "--data-dir"
+    "${glimmerDir}/Strata-data"
+    "--parallel"
+    "1"
+    "--context"
+    "256k"
+    # 1.7 GiB at 256K. Automatic picks q4_1 from 128K up; fp16 takes 3.3 GiB.
+    "--kv"
+    "q8_0"
+    # The GPU reader would take 1.9 GiB of the VRAM the desktop needs. This
+    # engine has no --vram-reserve-mib: what these settings leave is the margin.
+    "--vision"
+    "cpu"
+    # Automatic falls back to 256 when the desktop holds more VRAM at start,
+    # which reads prompts far slower.
+    "--set"
+    "prefill-chunk=1024"
+    # Tokens drafted per step, tuned for long agent sessions. Against the default
+    # 15, relic writes 18% faster after a 14K prompt and 32% faster after 53K, both
+    # with GLIMMER_KV_SPLITS_T16 below; short prompts write about 11% slower.
+    "--set"
+    "draft-k=8"
+  ];
+
+  # Muse Glimmer 1.5 again, on Citri: with the same weights, prompts and sampling
+  # it wrote 2.2 times as fast as Strata after a 53K prompt on relic and 40-60%
+  # faster on short ones. It takes 20.4 GiB of VRAM against Strata's 18.7.
+  # The first start downloads 19 GB from Meta.
+  citriId = "glimmer-int4-citri";
+  citriArgs = [
+    "--engine"
+    "MuseGlimmer15/RX7900XTX"
+    "--model"
+    "meta:int4"
+    "--model-id"
+    citriId
+    # Explicit, so that a start without enough free VRAM fails. By default the
+    # context shrinks to fit, and the agents would run past its end.
+    "--context-size"
+    "262144"
+  ];
+
+  # `strata launch` starts the server in the background and returns, but
+  # llama-swap manages a foreground process. This stays up as long as the server
+  # answers and stops it on SIGTERM.
+  runModel = pkgs.writeShellApplication {
+    name = "strata-model";
+    runtimeInputs = [
+      pkgs.coreutils
+      pkgs.curl
+      strata
+    ];
+    text = ''
+      port=$1
+      export HOME=$2 STRATA_INSTALL_DIR=$2/install
+      shift 2
+      mkdir -p "$HOME"
+      trap 'strata launch --stop; exit 0' TERM INT
+      # In the background: bash runs a trap only between foreground commands.
+      strata launch "$@" --port "$port" --access local --no-api-key --yes --no-tui &
+      wait $!
+      # Exit status 7 is a refused connection: the server is gone. A slow answer
+      # only means it is busy.
+      while rc=0; curl -s -m 10 -o /dev/null "http://127.0.0.1:$port/health" || rc=$?; ((rc != 7)); do
+        sleep 5 &
+        wait $!
+      done
+      echo "the Strata server on port $port is gone" >&2
+      exit 1
+    '';
+  };
+
+  # JSON, which is also YAML, so that scripts/strata-ab can edit a copy.
+  swapConfig = (pkgs.formats.json { }).generate "strata-llama-swap.json" {
+    # Loading takes about a minute, but a model's first start also downloads it.
+    # A failed start ends at once instead of waiting this long.
+    healthCheckTimeout = 7200;
+    # An open tab of a model's web page, /upstream/<model>/, asks for these. They must
+    # not load its model, or the tab evicts whichever model is in use. The first
+    # pattern is llama-swap's default, which setting this replaces.
+    upstream.ignorePaths = [
+      ".*\\.(js|json|css|png|gif|jpg|jpeg|ico|txt)$"
+      "^/(health|metrics|mcp|api/expert-heat|props|slots|tools)$"
+    ];
+    # Strata's own output in the journal too, not only llama-swap's.
+    logToStdout = "both";
+    # Show loading progress in chat UIs' thinking field.
+    sendLoadingState = true;
+    # The names are the ids Strata itself reports, so requests pass unchanged.
+    models =
+      lib.mapAttrs
+        (_: model: {
+          cmd = "${lib.getExe runModel} \${PORT} ${model.home} ${lib.escapeShellArgs model.args}";
+          # Answers only once the model is loaded.
+          checkEndpoint = "/health";
+        })
+        {
+          "qwen3.8-flash-next-iq3_s" = {
+            home = stateDir;
+            args = qwenArgs;
+          };
+          "glimmer-ud-q4_k_xl" = {
+            home = glimmerDir;
+            args = glimmerArgs;
+          };
+        }
+      // {
+        ${citriId} = {
+          cmd = "${lib.getExe pkgs.local.citri} ${lib.escapeShellArgs citriArgs} --listen 127.0.0.1:\${PORT}";
+          env = [
+            "HF_HOME=${stateDir}/citri/huggingface"
+            # llama-swap passes the client's Host header on; see
+            # STRATA_ALLOWED_HOSTS below.
+            "CITRI_ALLOWED_HOSTS=${tailnetName}"
+          ];
+          checkEndpoint = "/health";
+        };
+      };
+  };
 in
 {
   # A real account, not DynamicUser: Strata refuses model folders inside
@@ -90,13 +217,10 @@ in
     # Not enabled at boot: Strata and llama-server both want the whole GPU, so
     # starting either stops the other.
     conflicts = [ "llama-cpp.service" ];
-    after = [
-      "network-online.target"
-      "tailscaled.service"
-    ];
+    after = [ "network-online.target" ];
     wants = [ "network-online.target" ];
-    # `--access tailscale` runs the tailscale CLI to find the tailnet address.
-    path = [ config.services.tailscale.package ];
+    # The engine settings below are Qwen's, except GLIMMER_*. Neither engine reads
+    # the other's.
     environment = {
       HOME = stateDir;
       # A hand-built engine has no hipBLASLt tuning table of its own. This one
@@ -104,11 +228,10 @@ in
       # package links; it speeds up prompt processing but rounds differently
       # from plain hipBLAS.
       STRATA_HIPBLASLT_TUNING = "${strata}/share/strata/tools/hip/gfx1100-hipblaslt-100202.txt";
-      STRATA_INSTALL_DIR = "${stateDir}/install";
       # omp reaches this server by its MagicDNS name (local.omp.llmHost in
       # den/aspects/omp.nix); without this the DNS-rebinding Host check answers
       # that name with 403. IP-literal clients always pass, as before.
-      STRATA_ALLOWED_HOSTS = "relic.tail97ca.ts.net";
+      STRATA_ALLOWED_HOSTS = tailnetName;
       # Hand a well-formed call of a tool the request did not declare back as a
       # tool call. The default returns it as text with finish_reason "stop", so
       # the client ends the turn silently and the model, which then never sees
@@ -136,17 +259,19 @@ in
       STRATA_HC_UPMIX = "1";
       STRATA_PF_GEMM = "1";
       STRATA_PF_PAD = "1";
+      # Attention splits, 32 by default. Alone, 64 wrote about 10% faster after 14K
+      # and 53K prompts on relic.
+      GLIMMER_KV_SPLITS_T16 = "64";
     };
     serviceConfig = {
-      # `strata launch` downloads the model, starts the server as a child
-      # process and returns, so the unit stays active until stop kills the
-      # child through the cgroup.
-      Type = "oneshot";
-      RemainAfterExit = true;
-      ExecStart = "${lib.getExe strata} launch ${lib.escapeShellArgs launchArgs}";
-      ExecStop = "${lib.getExe strata} launch --stop";
-      # The first start downloads tens of gigabytes.
-      TimeoutStartSec = "infinity";
+      Type = "exec";
+      # Like llama-server, unauthenticated and reachable only over the tailnet:
+      # the firewall opens tailscale0 and keeps this port closed on the LAN.
+      ExecStart = "${lib.getExe pkgs.llama-swap} --listen=[::]:${toString port} --config=${swapConfig}";
+      # Signal only llama-swap, which has the loaded model stopped cleanly. It
+      # gives up after 35 s; systemd then kills whatever is left.
+      KillMode = "mixed";
+      TimeoutStopSec = 45;
       # Lets the engine lock its 26.8 GiB n-gram (PLE) table in RAM when the
       # conversation cache leaves room, so memory pressure cannot evict it.
       LimitMEMLOCK = "infinity";
@@ -163,5 +288,4 @@ in
       PrivateTmp = true;
     };
   };
-
 }

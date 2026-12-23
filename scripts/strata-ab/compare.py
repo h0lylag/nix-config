@@ -9,8 +9,8 @@ subject): an engine-level arm against the base, a per-request arm against the {}
 own run, which is what to read for differences of a few percent. prefill is tokens read per
 prompt_ms of each fresh prompt, then (after '>') the decode tok/s of the answer that follows it;
 the engine's VRAM cache follows recent requests, so compare arms of one run order only. KL is the
-mean first-token KL(base || arm) over top-20 logprobs,
-with top-1 agreement; RSS is the engine's resident memory after the run.
+mean first-token KL(base || arm) over top-20 logprobs, with top-1 agreement, or - for Glimmer,
+whose engine has no logprobs; RSS and VRAM are the engine's resident and GPU memory after the run.
 """
 
 import json
@@ -65,7 +65,7 @@ def main(dirs):
     b_rate, b_ref = med(d["decode_tok_s"] for d in base_ds), by_prompt(base_ds)
     print(f"baseline: {base['label']} ({b_rate:.1f} tok/s)")
     print(f"{'arm':38s} {'decode':>6s} {'paired':>11s} {'accept':>6s} {'hit':>5s} {'pcie':>5s} "
-          f"{'prefill tok/s':>22s} {'evict ms':>11s} {'KL':>7s} {'top1':>5s} {'RSS':>5s}")
+          f"{'prefill tok/s':>22s} {'evict ms':>11s} {'KL':>7s} {'top1':>5s} {'RSS':>5s} {'VRAM':>5s}")
     for r in runs:
         tunes = sorted({json.dumps(d["tune"], sort_keys=True) for d in r["decode"]})
         own_ref = by_prompt([d for d in r["decode"] if d["tune"] == {}])
@@ -86,10 +86,10 @@ def main(dirs):
                 ks = [kl(p, q) for p, q in zip(base["kl"], r["kl"]) if p and q]
                 kls = f"{statistics.mean(ks):.4f}" if ks else "-"
                 agree = f"{sum(top1(p) == top1(q) for p, q in zip(base['kl'], r['kl']))}/{min(len(base['kl']), len(r['kl']))}"
-            rss = (r.get("memory_gib") or {}).get("VmRSS", "-") if default else ""
+            rss, vram = ((r.get("memory_gib") or {}).get(k, "-") if default else "" for k in ("VmRSS", "VRAM"))
             label = r["label"] + ("" if default else " " + tune)
             print(f"{label[:38]:38s} {med(d['decode_tok_s'] for d in ds):6.1f} {pr:>11s} {acc:6.2f} {hit:5.3f} "
-                  f"{pcie:5.3f} {pf:>22s} {ev:>11s} {kls:>7s} {agree:>5s} {rss!s:>5s}")
+                  f"{pcie:5.3f} {pf:>22s} {ev:>11s} {kls:>7s} {agree:>5s} {rss!s:>5s} {vram!s:>5s}")
 
 
 if __name__ == "__main__":

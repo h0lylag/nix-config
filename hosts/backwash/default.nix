@@ -11,6 +11,7 @@
       den.aspects.rea
       den.aspects.omp
       den.aspects.kilo
+      den.aspects.opencode
     ];
 
     homeManager.local.agents.machineNotes = ''

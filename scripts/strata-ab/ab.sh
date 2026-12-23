@@ -5,14 +5,19 @@ usage() {
   cat <<'EOF'
 Usage: scripts/strata-ab/ab.sh [OPTIONS] ARM...
 
-A/B arms for relic's strata.service. Each arm restarts the service with a runtime
-drop-in (/run/systemd/system/strata.service.d, gone on reboot) and temporary
-sysctls, runs bench.py against it, and compare.py prints the table at the end.
-Everything is restored on exit: no drop-in, strata stopped, nr_hugepages 0, the
-original compaction_proactiveness and Strata's saved launch choices.
+A/B arms for one of the models of relic's strata.service. Each arm restarts the
+service with a runtime drop-in (/run/systemd/system/strata.service.d, gone on
+reboot) and temporary sysctls, loads the model, runs bench.py against it, and
+compare.py prints the table at the end. Everything is restored on exit: no
+drop-in, strata running (with no model loaded) or stopped as before, nr_hugepages
+0, the original compaction_proactiveness and Strata's saved launch choices.
 
-An arm is parts joined by '+', for example base, s1, s1+huge+thpoff+decode:
+An arm is parts joined by '+', for example base, s1+huge+thpoff+decode or, for
+Glimmer, --kv=q4_1+--prefill-chunk=512:
   base         the deployed unit as it is
+  NAME=VALUE   an engine environment variable (Qwen STRATA_*, Glimmer GLIMMER_*)
+  --FLAG=VALUE an engine argument, passed as `strata launch --set FLAG=VALUE`
+Qwen only:
   s1           LimitMEMLOCK=infinity, MemorySwapMax=0, O_DIRECT arena load, exact
                long-prompt scorer (what den/aspects/llm/strata.nix sets)
   huge         reserve 2 MiB hugetlb pages for the expert arena (HUGE_PAGES, 24000)
@@ -22,16 +27,19 @@ An arm is parts joined by '+', for example base, s1, s1+huge+thpoff+decode:
   decode       STRATA_EXP_MODE=8 STRATA_HC_Q8=1 (rounding changes)
   prefill      the gfx11 matrix-core prompt set (rounding changes)
   rdna4        the bit-exact decode switches the engine sets by default on gfx12
-  NAME=VALUE   another engine environment variable
-  --FLAG=VALUE an engine argument, passed as `strata launch --set FLAG=VALUE`
 
 Options:
+  --model NAME       qwen (default, greedy) or glimmer (sampled as the server is
+                     set to, since its engine drafts differently when greedy)
   --stop-maya        stop maya.service if it runs (starting strata stops it anyway)
-  --rounds N         decode rounds per arm (3)
+  --rounds N         decode rounds per arm (2), each one answer per prompt kind:
+                     code, edit (write back a file with changes) and refactor
+  --tokens N         longest answer (4096); shorter ones are quicker to run but
+                     time mostly the thinking of a model that thinks first
   --prefill SIZES    fresh-prompt sizes in tokens, comma list or '' (16000,64000)
-  --sweep ARM        afterwards, run the per-request arms on ARM's engine: six
-                     rounds over SWEEP_KINDS (code,explain,json,refactor), so
-                     each arm answers every subject once
+  --sweep ARM        Qwen only: afterwards, run the per-request arms on ARM's
+                     engine, six rounds over SWEEP_KINDS (code,refactor), so each
+                     arm answers every subject once
   --tune JSON        a per-request arm for --sweep, repeatable (default: PCIe
                      share 0.55 / 0.7 / 0.85 / 1.0 and aux_cpus 1)
 
@@ -44,22 +52,22 @@ EOF
 
 here=$(cd "$(dirname "$0")" && pwd)
 OUT=${OUT:-${XDG_STATE_HOME:-$HOME/.local/state}/strata-ab/$(date +%Y%m%dT%H%M%S)}
-URL=http://127.0.0.1:8081
+SWAP_URL=http://127.0.0.1:8081
 DROPIN_DIR=/run/systemd/system/strata.service.d
 DROPIN=$DROPIN_DIR/50-ab.conf
-LAUNCH=/var/lib/strata/.local/state/strata/launch
-LOG=$LAUNCH/iq3_s-256k.engine.log
-CHOICES=$LAUNCH/iq3_s-256k.choices.json
+SWAP_CONFIG=/run/strata-ab.json
 HUGE_PAGES=${HUGE_PAGES:-24000}
 SUDO=(sudo)
 [[ -n ${SUDO_ASKPASS:-} ]] && SUDO=(sudo -A)
 
-stop_maya=0 rounds=3 prefill=16000,64000 sweep="" tunes=() arms=()
+model=qwen stop_maya=0 rounds=2 tokens=4096 prefill=16000,64000 sweep="" tunes=() arms=() bench_args=()
 while (($#)); do
   case $1 in
     -h | --help) usage; exit 0 ;;
+    --model) model=$2; shift ;;
     --stop-maya) stop_maya=1 ;;
     --rounds) rounds=$2; shift ;;
+    --tokens) tokens=$2; shift ;;
     --prefill) prefill=$2; shift ;;
     --sweep) sweep=$2; shift ;;
     --tune) tunes+=("$2"); shift ;;
@@ -69,6 +77,30 @@ while (($#)); do
   shift
 done
 ((${#arms[@]})) || [[ -n $sweep ]] || { usage >&2; exit 2; }
+# Each model has its own Strata home (den/aspects/llm/strata.nix), launch files and startup lines.
+case $model in
+  qwen)
+    MODEL=qwen3.8-flash-next-iq3_s
+    LAUNCH=/var/lib/strata/.local/state/strata/launch/iq3_s-256k
+    STARTUP='expert arena|experts via|PLE|ple-io|conversation cache sized|expert cache [0-9]+ slots|VRAM free with|loaded [0-9.]+ GiB at|8-bit|matrix'
+    ;;
+  glimmer)
+    MODEL=glimmer-ud-q4_k_xl
+    LAUNCH=/var/lib/strata/glimmer/.local/state/strata/launch/ud-q4_k_xl-256k
+    STARTUP='\[glimmer\] ready|device bytes|unknown argument'
+    bench_args+=(--sampled)
+    [[ -z $sweep ]] || { echo "--sweep: Glimmer's engine has no per-request settings" >&2; exit 2; }
+    for arm in "${arms[@]}"; do
+      [[ ! +$arm+ =~ \+(s1|huge|nohuge|thpoff|calm|decode|prefill|rdna4)\+ ]] ||
+        { echo "$arm: ${BASH_REMATCH[1]} is for Qwen only" >&2; exit 2; }
+    done
+    ;;
+  *) echo "unknown model $model" >&2; exit 2 ;;
+esac
+# llama-swap's path to one model: a request here loads it, and the rest of the path is Strata's own.
+URL=$SWAP_URL/upstream/$MODEL
+LOG=$LAUNCH.engine.log
+CHOICES=$LAUNCH.choices.json
 ((${#tunes[@]})) || tunes=('{}' '{"pcie_frac": 0.7}' '{"pcie_frac": 0.85}' '{"pcie_frac": 1.0}' '{"aux_cpus": 1}')
 
 if systemctl is-active -q maya; then
@@ -76,6 +108,8 @@ if systemctl is-active -q maya; then
   "${SUDO[@]}" systemctl stop maya
 fi
 
+was_active=0
+if systemctl is-active -q strata; then was_active=1; fi
 exec_start=$(systemctl cat strata | sed -n 's/^ExecStart=//p' | tail -1)
 thp_off=$(systemctl cat maya | sed -n 's/^ExecStart=\([^ ]*thp-off\) .*/\1/p' | head -1)
 strata_share=$(systemctl show strata -p Environment --value | tr ' ' '\n' |
@@ -96,19 +130,25 @@ declare -A PARTS=(
 sysctl_w() { printf '%s\n' "$2" | "${SUDO[@]}" tee "/proc/sys/vm/$1" >/dev/null; }
 
 restore() {
-  "${SUDO[@]}" rm -f "$DROPIN"
+  "${SUDO[@]}" rm -f "$DROPIN" "$SWAP_CONFIG"
   "${SUDO[@]}" systemctl daemon-reload
   sysctl_w compaction_proactiveness "$proactive0"
   "${SUDO[@]}" tee "$CHOICES" <"$choices_bak" >/dev/null
 }
 
 cleanup() {
+  # A second Ctrl-C must not leave the drop-in and the arm's launch choices behind.
+  trap '' INT TERM HUP
   "${SUDO[@]}" systemctl stop strata || true
   restore
   sysctl_w nr_hugepages 0
-  echo "Restored: no drop-in, strata stopped, nr_hugepages 0, compaction_proactiveness $proactive0, launch choices. Results: $OUT"
+  local state=stopped
+  if ((was_active)); then "${SUDO[@]}" systemctl start strata && state="running, no model loaded"; fi
+  echo "Restored: no drop-in, strata $state, nr_hugepages 0, compaction_proactiveness $proactive0, launch choices. Results: $OUT"
 }
 trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM HUP
 
 start_arm() {
   local arm=$1 part text="" envs=() sets=() huge=0 thpoff=0 calm=0 props=0 e
@@ -145,7 +185,16 @@ start_arm() {
 
   if ((props || ${#envs[@]} || ${#sets[@]} || thpoff)); then
     local cmd=$exec_start
-    for s in "${sets[@]}"; do cmd+=" --set '$s'"; done
+    if ((${#sets[@]})); then
+      # A copy of the deployed llama-swap config with these added to the model's launch command.
+      python3 -I -c '
+import json, shlex, sys
+config = json.load(open(sys.argv[1]))
+for value in sys.argv[3:]:
+    config["models"][sys.argv[2]]["cmd"] += " --set " + shlex.quote(value)
+print(json.dumps(config))' "${exec_start##*--config=}" "$MODEL" "${sets[@]}" | "${SUDO[@]}" tee "$SWAP_CONFIG" >/dev/null
+      cmd=${exec_start%--config=*}--config=$SWAP_CONFIG
+    fi
     ((thpoff)) && { [[ -n $thp_off ]] || { echo "no thp-off wrapper in maya.service" >&2; exit 2; }; cmd="$thp_off $cmd"; }
     text="[Service]"$'\n'
     if ((props)); then text+="LimitMEMLOCK=infinity"$'\n'"MemorySwapMax=0"$'\n'; fi
@@ -159,16 +208,30 @@ start_arm() {
   echo "=== $arm: starting strata"
   local t0=$SECONDS
   "${SUDO[@]}" systemctl start strata || { echo "=== $arm: INVALID, strata did not start" | tee "$OUT/$arm.invalid"; return 1; }
-  local up=0
-  for _ in $(seq 120); do curl -sf -m 2 "$URL/v1/models" >/dev/null && { up=1; break; }; sleep 2; done
-  ((up)) || { echo "=== $arm: INVALID, the server never answered" | tee "$OUT/$arm.invalid"; return 1; }
+  # The unit starts without a model: wait for llama-swap, then ask it for the model once. That
+  # request returns when the model is loaded or its start has failed.
+  curl -s -o /dev/null --retry 20 --retry-delay 1 --retry-connrefused "$SWAP_URL/v1/models" || true
+  if ! curl -sf -m 600 -o /dev/null "$URL/v1/models"; then
+    echo "=== $arm: INVALID, the model did not load" | tee "$OUT/$arm.invalid"
+    # A live stream that starts with what it has kept, so -m ends it.
+    curl -s -m 2 "$SWAP_URL/logs/stream/upstream" | tail -n 15 || true
+    return 1
+  fi
   echo "=== $arm: serving after $((SECONDS - t0)) s"
-  # This start's lines: memory, huge pages, the PLE lock, the expert cache and the switches.
+  # This start's lines: for Qwen memory, huge pages, the PLE lock, the expert cache and the
+  # switches; for Glimmer the K/V format, context, prompt chunk and VRAM it settled on.
   "${SUDO[@]}" cat "$LOG" | awk '/engine started/{buf=""} {buf=buf $0 "\n"} END{printf "%s", buf}' |
-    grep -E 'engine started|expert arena|experts via|PLE|ple-io|conversation cache sized|expert cache [0-9]+ slots|VRAM free with|loaded [0-9.]+ GiB at|8-bit|matrix' \
+    grep -E "engine started|$STARTUP" \
       >"$OUT/$arm.startup.txt" || true
   sed 's/^/    /' "$OUT/$arm.startup.txt"
   # An arm the engine quietly ran differently measures something else: refuse it.
+  local s
+  for s in "${sets[@]}"; do
+    if grep -qE "unknown argument.*: --${s%%=*}\$" "$OUT/$arm.startup.txt"; then
+      echo "=== $arm: INVALID, the engine ignored --${s%%=*}" | tee "$OUT/$arm.invalid"
+      return 1
+    fi
+  done
   if [[ $arm != *mmap* ]] && grep -q 'experts via mmap' "$OUT/$arm.startup.txt"; then
     echo "=== $arm: INVALID, the experts are read from the files (no RAM arena)" | tee "$OUT/$arm.invalid"
     return 1
@@ -179,7 +242,7 @@ start_arm() {
   fi
 }
 
-bench() { python3 -I "$here/bench.py" --url "$URL" --out "$OUT" --corpus "$strata_share/serve" --corpus "$strata_share/strata_control" "$@"; }
+bench() { python3 -I "$here/bench.py" --url "$URL" --out "$OUT" --max-tokens "$tokens" "${bench_args[@]}" --corpus "$strata_share/serve" --corpus "$strata_share/strata_control" "$@"; }
 
 i=0
 for arm in "${arms[@]}"; do
@@ -192,7 +255,7 @@ if [[ -n $sweep ]] && start_arm "$sweep"; then
   targs=()
   for t in "${tunes[@]}"; do targs+=(--tune "$t"); done
   # Six rounds: bench.py rotates the six subjects, so every arm reads each of them once.
-  bench --label "sweep-$sweep" --rounds 6 --kinds "${SWEEP_KINDS:-code,explain,json,refactor}" \
+  bench --label "sweep-$sweep" --rounds 6 --kinds "${SWEEP_KINDS:-code,refactor}" \
     --prefill "" "${targs[@]}" | tee "$OUT/sweep-$sweep.txt"
 fi
 

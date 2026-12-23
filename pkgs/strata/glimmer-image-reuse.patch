@@ -1,0 +1,1116 @@
+Muse Glimmer: reuse a conversation that has pictures in it.
+
+https://github.com/Niko1221/Strata/pull/11011 at 9f1cda4e8e31, applied to
+v0.2.41 and cut down to the files the AMD engine is built from. Without it one
+picture makes every later turn read the whole conversation again (#10996).
+
+--- a/engine/src/glimmer/glimmer_engine.hpp
++++ b/engine/src/glimmer/glimmer_engine.hpp
+@@ -149,22 +149,42 @@
+     void ingest_embeddings(const float* emb_f32, int T, int pos0,
+                            const std::function<bool(int done, int total)>& on_chunk = nullptr);
+ 
++    // Read one immutable byte snapshot of an image, resolve its content+vision-config hash and token
++    // count without touching KV state, and return an owned canonical BF16 embedding snapshot in out_bf16
++    // (on both cache hit and cache miss) so ingestion never re-reads disk or diverges from planned identity.
++    // If `should_cancel` returns true while encoding, returns false with err="cancelled" and caches nothing.
++    bool prepare_image(const std::string& image_path, uint64_t& out_hash, int& out_tokens,
++                       std::vector<uint16_t>* out_bf16, std::string& err,
++                       const std::function<bool()>& should_cancel = nullptr);
++
+     // Encode a PNG/JPEG/BMP image file using --mmproj and inject into KV cache.
+     bool encode_and_ingest_image(const std::string& image_path, int pos0, int& out_tokens, std::string& err,
+                                  const std::function<bool(int done, int total)>& on_chunk = nullptr,
+                                  const std::function<bool()>& should_cancel = nullptr);
+ 
++    // Compute the safe reusable prefix length against the currently cached solo KV sequence
++    // (including SWA and DFlash-2 ring bounds). Does not modify KV state.
++    int match_cached_prefix(const std::vector<int32_t>& expanded_ids, bool reuse_prefix,
++                            const std::function<int(int)>& clamp_fn = nullptr) const;
++
+     // Invalidate cached prompt prefix.
+     void invalidate_cache();
+ 
+     // Solo generation (C1: supports DFlash-2, standalone adaptive Suffix Lookahead, hybrid CPU+GPU FFN, CUDA Graphs).
++    // - reuse_prefix=false skips prefix lookup (cold prefill from pos0=0) while still publishing this turn's KV prefix
++    //   for subsequent reuse_prefix=true requests (the content-addressed image embedding cache stays independent).
++    // - When cache_prefix_override is provided alongside pos0_override >= 0 with size == pos0_override + prompt_ids.size(),
++    //   the engine records (*cache_prefix_override + generated[:-1]) as the cached prefix for subsequent turns.
++    // - Explicit pos0_override >= 0 without cache_prefix_override terminates the solo continuation chain (clearing
++    //   cached_prompt and kv_valid_end on completion).
+     std::vector<int32_t> generate(const std::vector<int32_t>& prompt_ids, int max_tokens,
+                                   const SampleOptions& opts, bool reuse_prefix,
+                                   RunStats& stats,
+                                   const std::function<bool(const std::vector<int32_t>&)>& on_delta = nullptr,
+                                   int pos0_override = -1,
+                                   const std::function<bool(int done, int total, double elapsed_ms)>& on_prefill = nullptr,
+-                                  const std::vector<int32_t>* penalty_prompt_override = nullptr);
++                                  const std::vector<int32_t>* penalty_prompt_override = nullptr,
++                                  const std::vector<int32_t>* cache_prefix_override = nullptr);
+ 
+     // Golden-36 teacher-forcing evaluator matching engine/tests/ling32/golden_compare.py exact binary contract:
+     // Feeds prompt_ids, then cont_ids[0..tf_count-1] one decode step at a time, recording top_k sorted token IDs,
+--- a/engine/src/glimmer/glimmer_main.cpp
++++ b/engine/src/glimmer/glimmer_main.cpp
+@@ -25,6 +25,7 @@
+ #include <sstream>
+ #include <string>
+ #include <thread>
++#include <unordered_map>
+ #include <vector>
+ 
+ namespace {
+@@ -674,19 +675,24 @@
+             emit_pp(done, total, elapsed_ms, tok_s);
+             std::fflush(stdout);
+         };
+-        auto finish_img_cancel = [&]() {
+-            engine.invalidate_cache();
+-            emit_done8(0, r.ids.size(), req_elapsed_ms(), 0.0, "cancel", 0, 0, 0);
+-            std::fflush(stdout);
+-        };
+-
+         RunStats stats;
+         std::vector<int32_t> gen_ids = r.ids;
+         std::vector<int32_t> text_hist;
+         const std::vector<int32_t>* pen_prompt_ptr = nullptr;
++        const std::vector<int32_t>* cache_prefix_ptr = nullptr;
++        MultimodalPlan mm_plan;
+         int gen_pos0 = r.pos0_override;
+-        int prior_pp_done = 0;
++        int prior_pp_rel = 0;
++        int mm_reused = 0;
+         double prep_ms = 0.0;
++        bool emitted_resume = false;
++        auto finish_img_cancel = [&](bool planned) {
++            if (planned) engine.invalidate_cache();
++            const size_t cancel_prompt = planned ? static_cast<size_t>(mm_plan.total_tokens) : r.ids.size();
++            const int cancel_reused = planned ? mm_reused : 0;
++            emit_done8(0, cancel_prompt, req_elapsed_ms(), 0.0, "cancel", 0, 0, cancel_reused);
++            std::fflush(stdout);
++        };
+         struct ReqInvalidateGuard {
+             GlimmerEngine& eng;
+             bool active = false;
+@@ -711,87 +717,154 @@
+                 }
+                 text_hist = std::move(plan.text_history);
+                 pen_prompt_ptr = &text_hist;
+-                int cur_pos = (r.pos0_override >= 0) ? r.pos0_override : 0;
++                const int base_pos0 = (r.pos0_override >= 0) ? r.pos0_override : 0;
++                if (static_cast<int64_t>(base_pos0) + static_cast<int64_t>(r.ids.size()) + r.max_new > capacity) {
++                    std::printf("ERR the prompt with image tokens and its %d new tokens exceed %d context positions\n",
++                                r.max_new, capacity);
++                    std::fflush(stdout);
++                    continue;
++                }
++
++                // 1. Prepare all images from one immutable byte snapshot each (canonical BF16 owned
++                //    per unique content hash) before touching KV state so planned identity == ingested
++                //    embeddings, repeated images share one buffer, and oversized prompts fail early.
++                std::vector<uint64_t> img_hashes(r.images.size(), 0);
++                std::vector<int> img_counts(r.images.size(), 0);
++                std::unordered_map<uint64_t, std::vector<uint16_t>> unique_bf16;
++                std::unordered_map<uint64_t, size_t> unique_bf16_refs;
++                int64_t running_tokens = static_cast<int64_t>(base_pos0) +
++                                         static_cast<int64_t>(r.ids.size()) -
++                                         static_cast<int64_t>(plan.placeholder_count) +
++                                         static_cast<int64_t>(r.max_new);
+                 bool img_err = false;
+                 bool img_cancelled = false;
+-                const size_t n_segs = plan.segments.size();
+-                std::vector<int> rem_after_seg(n_segs, 1);
+-                int running_rem = 0;
+-                for (size_t s = n_segs; s > 0; --s) {
+-                    rem_after_seg[s - 1] = std::max(1, running_rem);
+-                    if (plan.segments[s - 1].kind == PatchSegmentKind::TextTokens) {
+-                        running_rem += static_cast<int>(plan.segments[s - 1].tokens.size());
++                for (size_t k = 0; k < r.images.size(); ++k) {
++                    if (control()) { img_cancelled = true; break; }
++                    std::string verr;
++                    std::vector<uint16_t> bf16;
++                    if (!engine.prepare_image(r.images[k], img_hashes[k], img_counts[k], &bf16, verr, control)) {
++                        if (cancelled) { img_cancelled = true; break; }
++                        std::printf("ERR %s\n", verr.c_str());
++                        std::fflush(stdout);
++                        img_err = true;
++                        break;
++                    }
++                    running_tokens += static_cast<int64_t>(img_counts[k]);
++                    if (running_tokens > capacity) {
++                        std::printf("ERR the prompt with image tokens and its %d new tokens need at least %lld of %d context positions\n",
++                                    r.max_new, static_cast<long long>(running_tokens), capacity);
++                        std::fflush(stdout);
++                        img_err = true;
++                        break;
+                     }
++                    auto& slot = unique_bf16[img_hashes[k]];
++                    if (slot.empty()) slot = std::move(bf16);
++                    unique_bf16_refs[img_hashes[k]] += 1;
++                    if (control()) { img_cancelled = true; break; }
++                }
++                if (img_cancelled) {
++                    finish_img_cancel(/*planned=*/false);
++                    continue;
++                }
++                if (img_err) continue;
++
++                mm_plan = build_multimodal_plan(r.ids, img_hashes, img_counts, cfg.vocab_size, base_pos0);
++                if (static_cast<int64_t>(base_pos0) + static_cast<int64_t>(mm_plan.total_tokens) + r.max_new > capacity) {
++                    std::printf("ERR the prompt with image tokens and its %d new tokens need %lld of %d context positions\n",
++                                r.max_new,
++                                static_cast<long long>(base_pos0) + static_cast<long long>(mm_plan.total_tokens) + r.max_new,
++                                capacity);
++                    std::fflush(stdout);
++                    continue;
++                }
++
++                // 2. Match against the live solo KV prefix cache when no explicit pos0 was requested.
++                if (r.pos0_override < 0) {
++                    mm_reused = engine.match_cached_prefix(
++                        mm_plan.expanded_ids, r.cache_prompt,
++                        [&](int raw) { return clamp_multimodal_prefix_reuse(mm_plan, raw); });
++                    cache_prefix_ptr = &mm_plan.expanded_ids;
++                }
++                if (mm_reused > 0) {
++                    std::printf("RESUME %d\n", mm_reused);
++                    std::fflush(stdout);
++                    emitted_resume = true;
+                 }
+-                const bool tail_is_text = (n_segs > 0 && plan.segments.back().kind == PatchSegmentKind::TextTokens);
+-                const size_t prefill_end = tail_is_text ? (n_segs - 1) : n_segs;
+-                for (size_t s = 0; s < prefill_end; ++s) {
+-                    const PatchSegment& seg = plan.segments[s];
++
++                // 3. Prefill only segments (or slices) past mm_reused; leave the final text segment
++                //    (sliced past mm_reused) for engine.generate(). Progress is request-relative.
++                auto release_img_ref = [&](uint64_t h) {
++                    auto rit = unique_bf16_refs.find(h);
++                    if (rit != unique_bf16_refs.end() && rit->second > 0 && --rit->second == 0) {
++                        unique_bf16.erase(h);
++                    }
++                };
++                prior_pp_rel = mm_reused;
++                const size_t last_seg_idx = mm_plan.segments.size() - 1;
++                for (size_t s_idx = 0; s_idx < last_seg_idx; ++s_idx) {
++                    const auto& seg = mm_plan.segments[s_idx];
++                    const int cur_kv_pos = base_pos0 + prior_pp_rel;
++                    if (seg.end_pos <= cur_kv_pos) {
++                        if (seg.is_image) release_img_ref(img_hashes[seg.image_idx]);
++                        continue;
++                    }
+                     if (control()) { img_cancelled = true; break; }
+-                    if (seg.kind == PatchSegmentKind::TextTokens) {
+-                        const int seg_n = static_cast<int>(seg.tokens.size());
+-                        if (seg_n <= 0) continue;
+-                        const int rem_after = rem_after_seg[s];
+-                        img_inv_guard.arm();
+-                        engine.prefill_tokens(seg.tokens.data(), seg_n, cur_pos,
+-                            [&](int cdone, int /*ctotal*/) -> bool {
+-                                if (control()) return false;
+-                                const int cur_done = prior_pp_done + cdone;
+-                                const int cur_total = prior_pp_done + seg_n + rem_after;
+-                                emit_pp_line(cur_done, cur_total, 0);
+-                                return !control();
+-                            });
+-                        if (cancelled) { img_cancelled = true; break; }
+-                        cur_pos += seg_n;
+-                        prior_pp_done += seg_n;
+-                    } else {
+-                        int n_img = 0;
+-                        std::string verr;
+-                        const int rem_after = rem_after_seg[s];
+-                        img_inv_guard.arm();
+-                        if (!engine.encode_and_ingest_image(
+-                                r.images[seg.image_index], cur_pos, n_img, verr,
+-                                [&](int cdone, int ctotal) -> bool {
++                    img_inv_guard.arm();
++                    if (!seg.is_image) {
++                        const int skip = std::max(0, cur_kv_pos - seg.start_pos);
++                        const int seg_n = static_cast<int>(seg.tokens.size()) - skip;
++                        if (seg_n > 0) {
++                            const int seg_pos0 = seg.start_pos + skip;
++                            engine.prefill_tokens(seg.tokens.data() + skip, seg_n, seg_pos0,
++                                [&](int cdone, int /*ctotal*/) -> bool {
+                                     if (control()) return false;
+-                                    const int cur_done = prior_pp_done + cdone;
+-                                    const int cur_total = prior_pp_done + ctotal + rem_after;
+-                                    emit_pp_line(cur_done, cur_total, 0);
++                                    emit_pp_line(prior_pp_rel + cdone, mm_plan.total_tokens, mm_reused);
+                                     return !control();
+-                                },
+-                                control)) {
+-                            if (cancelled) {
+-                                img_cancelled = true;
+-                                break;
+-                            }
+-                            std::printf("ERR %s\n", verr.c_str());
++                                });
++                            if (cancelled) { img_cancelled = true; break; }
++                            prior_pp_rel += seg_n;
++                        }
++                    } else {
++                        const size_t k = seg.image_idx;
++                        const int n_img = seg.end_pos - seg.start_pos;
++                        const uint64_t ih = img_hashes[k];
++                        auto bit = unique_bf16.find(ih);
++                        std::vector<float> emb = (bit != unique_bf16.end())
++                            ? unpack_bf16_to_f32(bit->second)
++                            : std::vector<float>{};
++                        release_img_ref(ih);
++                        if (emb.size() != static_cast<size_t>(n_img) * static_cast<size_t>(cfg.n_embd)) {
++                            engine.invalidate_cache();
++                            std::printf("ERR prepared image embedding size mismatch\n");
+                             std::fflush(stdout);
+                             img_err = true;
+                             break;
+                         }
++                        engine.ingest_embeddings(emb.data(), n_img, seg.start_pos,
++                            [&](int cdone, int /*ctotal*/) -> bool {
++                                if (control()) return false;
++                                emit_pp_line(prior_pp_rel + cdone, mm_plan.total_tokens, mm_reused);
++                                return !control();
++                            });
+                         if (cancelled) { img_cancelled = true; break; }
+-                        cur_pos += n_img;
+-                        prior_pp_done += n_img;
++                        prior_pp_rel += n_img;
+                     }
+                 }
+                 if (img_cancelled) {
+-                    finish_img_cancel();
++                    finish_img_cancel(/*planned=*/true);
+                     img_inv_guard.disarm();
+                     continue;
+                 }
+                 if (img_err) continue;
+-                gen_ids = tail_is_text ? std::move(plan.segments.back().tokens) : std::vector<int32_t>{};
+-                gen_pos0 = cur_pos;
+-                if (static_cast<int64_t>(gen_pos0) + static_cast<int64_t>(gen_ids.size()) + r.max_new > capacity) {
+-                    std::printf("ERR the prompt with image tokens and its %d new tokens need %lld of %d context positions\n",
+-                                r.max_new,
+-                                static_cast<long long>(gen_pos0) + static_cast<long long>(gen_ids.size()) + r.max_new,
+-                                capacity);
+-                    std::fflush(stdout);
+-                    continue;
+-                }
++
++                const auto& tail = mm_plan.segments[last_seg_idx];
++                const int cur_kv_pos = base_pos0 + prior_pp_rel;
++                const int tail_skip = std::max(0, cur_kv_pos - tail.start_pos);
++                gen_ids.assign(tail.tokens.begin() + tail_skip, tail.tokens.end());
++                gen_pos0 = tail.start_pos + tail_skip;
++                if (gen_pos0 > 0) img_inv_guard.arm();
+                 prep_ms = req_elapsed_ms();
+             }
+-            bool emitted_resume = false;
+             engine.generate(gen_ids, r.max_new, to_sample_options(r.smp),
+                 r.images.empty() && r.cache_prompt, stats,
+                 [&](const std::vector<int32_t>& delta) -> bool {
+@@ -816,14 +889,17 @@
+                         std::printf("RESUME %d\n", stats.cached_tokens);
+                         emitted_resume = true;
+                     }
+-                    emit_pp_line(prior_pp_done + done, prior_pp_done + total, stats.cached_tokens);
++                    const int cached_n = !r.images.empty() ? mm_reused : stats.cached_tokens;
++                    emit_pp_line(prior_pp_rel + done, prior_pp_rel + total, cached_n);
+                     return !control();
+-                }, pen_prompt_ptr);
++                }, pen_prompt_ptr, cache_prefix_ptr);
+ 
+-            if (!cancelled) img_inv_guard.disarm();
++            if (!cancelled || produced > 0) img_inv_guard.disarm();
+ 
+-            if (!emitted_resume && stats.cached_tokens > 0) {
+-                std::printf("RESUME %d\n", stats.cached_tokens);
++            const int total_reused = !r.images.empty() ? mm_reused : stats.cached_tokens;
++            const size_t total_prompt_tokens = !r.images.empty() ? static_cast<size_t>(mm_plan.total_tokens) : r.ids.size();
++            if (!emitted_resume && total_reused > 0) {
++                std::printf("RESUME %d\n", total_reused);
+                 emitted_resume = true;
+             }
+             const char* finish = cancelled ? "cancel" : (hit_eos ? "stop" : "length");
+@@ -831,8 +907,8 @@
+                                          ? (prep_ms + stats.pp_s * 1000.0)
+                                          : (stats.pp_s * 1000.0);
+             const double decode_ms = stats.decode_s * 1000.0;
+-            emit_done8(produced, r.ids.size(), prompt_ms, decode_ms, finish,
+-                       stats.drafts_accepted, stats.drafts_offered, stats.cached_tokens);
++            emit_done8(produced, total_prompt_tokens, prompt_ms, decode_ms, finish,
++                       stats.drafts_accepted, stats.drafts_offered, total_reused);
+         } catch (const CudaError&) {
+             throw;
+         } catch (const std::exception& e) {
+--- a/engine/src/glimmer/glimmer_protocol.hpp
++++ b/engine/src/glimmer/glimmer_protocol.hpp
+@@ -1,7 +1,8 @@
+ #pragma once
+ // engine/src/glimmer/glimmer_protocol.hpp - Pure host wire protocol helpers for Muse-Glimmer:
+ // DONE/PP formatting, image placeholder checks, strict scalar/command parsers, single-pass
+-// percent-decoding, <|patch|> segment planning, CLI option arity, and BatchSlotScheduler.
++// percent-decoding, <|patch|> segment planning, CLI option arity, BatchSlotScheduler, and the
++// multimodal prefix-cache helpers.
+ //
+ // Host-only C++17/C++20 header: zero GPU runtime dependencies.
+ 
+@@ -14,7 +15,11 @@
+ #include <cstdint>
+ #include <cstdio>
+ #include <cstdlib>
++#include <cstring>
++#include <fstream>
++#include <functional>
+ #include <limits>
++#include <stdexcept>
+ #include <string>
+ #include <vector>
+ 
+@@ -675,4 +680,278 @@
+     std::vector<uint64_t> pending_bstop_seq_;
+ };
+ 
++// ---- Multimodal prefix cache: image identity, segment plan with KV positions, prefix matching ----
++
++// Mix vision encoder geometry into an image's content hash so prefix identity also reflects
++// preprocessing/projector configuration.
++inline uint64_t mix_vision_config_hash(uint64_t content_hash, int image_size, int patch_size,
++                                       int merge_size, int proj_dim) {
++    uint64_t x = content_hash;
++    const uint64_t cfg = (static_cast<uint64_t>(static_cast<uint32_t>(image_size)) << 32) ^
++                         (static_cast<uint64_t>(static_cast<uint32_t>(patch_size)) << 16) ^
++                         (static_cast<uint64_t>(static_cast<uint32_t>(merge_size)) << 8) ^
++                         static_cast<uint64_t>(static_cast<uint32_t>(proj_dim));
++    x ^= cfg * 0x9E3779B97F4A7C15ull;
++    x ^= x >> 30; x *= 0xBF58476D1CE4E5B9ull;
++    x ^= x >> 27; x *= 0x94D049BB133111EBull;
++    return x ^ (x >> 31);
++}
++
++inline std::vector<uint16_t> pack_f32_to_bf16_rne(const std::vector<float>& src) {
++    std::vector<uint16_t> out(src.size());
++    for (size_t i = 0; i < src.size(); ++i) {
++        uint32_t bits = 0;
++        std::memcpy(&bits, &src[i], sizeof(float));
++        out[i] = static_cast<uint16_t>((bits + 0x7FFFu + ((bits >> 16) & 1u)) >> 16);
++    }
++    return out;
++}
++
++inline std::vector<float> unpack_bf16_to_f32(const std::vector<uint16_t>& src) {
++    std::vector<float> out(src.size());
++    for (size_t i = 0; i < src.size(); ++i) {
++        const uint32_t bits = static_cast<uint32_t>(src[i]) << 16;
++        std::memcpy(&out[i], &bits, sizeof(float));
++    }
++    return out;
++}
++
++// Read one immutable byte snapshot from disk so hashing and decoding observe identical bytes.
++inline bool read_file_bytes(const std::string& path, std::vector<uint8_t>& out, std::string& err) {
++    out.clear();
++    std::ifstream f(path, std::ios::binary | std::ios::ate);
++    if (!f) {
++        err = "failed to open image: " + path;
++        return false;
++    }
++    const std::streamoff sz = f.tellg();
++    if (sz < 0) {
++        err = "failed to stat image: " + path;
++        return false;
++    }
++    if (sz == 0) {
++        err = "empty image file: " + path;
++        return false;
++    }
++    if (sz > static_cast<std::streamoff>(std::numeric_limits<int>::max())) {
++        err = "image file too large: " + path;
++        return false;
++    }
++    f.seekg(0, std::ios::beg);
++    out.resize(static_cast<size_t>(sz));
++    if (!f.read(reinterpret_cast<char*>(out.data()), sz)) {
++        out.clear();
++        err = "failed to read image: " + path;
++        return false;
++    }
++    return true;
++}
++
++// 64-bit FNV-1a mixed with length; matches nc_bytes_hash / nc_file_hash byte-for-byte.
++inline uint64_t hash_image_bytes(const uint8_t* data, size_t n) {
++    uint64_t h = 1469598103934665603ull;
++    for (size_t i = 0; i < n; ++i) {
++        h ^= static_cast<uint64_t>(data[i]);
++        h *= 1099511628211ull;
++    }
++    return h ^ (static_cast<uint64_t>(n) * 0x9E3779B97F4A7C15ull);
++}
++
++// Content-addressed synthetic prefix ID for vision token `j` of an image with 64-bit hash `h`.
++// Strictly >= vocab_size (disjoint from all real token IDs in [0, vocab_size)) and < INT32_MAX,
++// matching nc_image_id() so prefix matching sees exact image identity and patch position.
++inline int32_t glimmer_image_prefix_id(uint64_t h, int j, int vocab_size) {
++    uint64_t x = h ^ (static_cast<uint64_t>(j + 1) * 0x9E3779B97F4A7C15ull);
++    x ^= x >> 30; x *= 0xBF58476D1CE4E5B9ull;
++    x ^= x >> 27; x *= 0x94D049BB133111EBull;
++    x ^= x >> 31;
++    return vocab_size + static_cast<int32_t>(x & 0x3FFFFFFFull);
++}
++
++struct MultimodalSegment {
++    bool is_image = false;
++    int start_pos = 0;               // expanded KV position (inclusive)
++    int end_pos = 0;                 // expanded KV position (exclusive)
++    size_t image_idx = 0;            // index into request images when is_image == true
++    std::vector<int32_t> tokens;     // text token IDs when is_image == false
++};
++
++struct MultimodalPlan {
++    std::vector<MultimodalSegment> segments;
++    std::vector<int32_t> expanded_ids; // text token IDs + synthetic glimmer_image_prefix_id() for image tokens
++    int total_tokens = 0;
++};
++
++// Expand a multimodal request into ordered text/image KV segments plus content-addressed expanded_ids.
++// Precondition: image_placeholder_error(placeholders, image_hashes.size()) == nullptr,
++//               image_hashes.size() == image_token_counts.size() > 0, and every count > 0.
++inline MultimodalPlan build_multimodal_plan(const std::vector<int32_t>& ids,
++                                            const std::vector<uint64_t>& image_hashes,
++                                            const std::vector<int>& image_token_counts,
++                                            int vocab_size,
++                                            int req_pos0 = 0) {
++    MultimodalPlan plan;
++    int64_t cur_pos = static_cast<int64_t>(req_pos0);
++    size_t img_idx = 0;
++    std::vector<int32_t> seg;
++
++    auto advance_checked = [&](int64_t delta) -> int {
++        if (delta < 0 || cur_pos > static_cast<int64_t>(std::numeric_limits<int>::max()) - delta) {
++            throw std::overflow_error("multimodal plan position exceeds int32 range");
++        }
++        cur_pos += delta;
++        return static_cast<int>(cur_pos);
++    };
++
++    auto flush_text = [&]() {
++        if (seg.empty()) return;
++        MultimodalSegment s;
++        s.is_image = false;
++        s.start_pos = static_cast<int>(cur_pos);
++        s.end_pos = advance_checked(static_cast<int64_t>(seg.size()));
++        plan.expanded_ids.insert(plan.expanded_ids.end(), seg.begin(), seg.end());
++        s.tokens = std::move(seg);
++        seg.clear();
++        plan.segments.push_back(std::move(s));
++    };
++
++    auto emit_image = [&](size_t idx) {
++        const int n_img = image_token_counts[idx];
++        MultimodalSegment s;
++        s.is_image = true;
++        s.start_pos = static_cast<int>(cur_pos);
++        s.end_pos = advance_checked(static_cast<int64_t>(n_img));
++        s.image_idx = idx;
++        for (int j = 0; j < n_img; ++j) {
++            plan.expanded_ids.push_back(glimmer_image_prefix_id(image_hashes[idx], j, vocab_size));
++        }
++        plan.segments.push_back(std::move(s));
++    };
++
++    for (size_t i = 0; i < ids.size(); ++i) {
++        if ((ids[i] == kPatchTokenId || ids[i] == kImageTokenId) && img_idx < image_hashes.size()) {
++            if (seg.empty() || seg.back() != kImageStartTokenId) {
++                seg.push_back(kImageStartTokenId);
++            }
++            flush_text();
++            emit_image(img_idx++);
++            if (i + 1 >= ids.size() || ids[i + 1] != kImageEndTokenId) {
++                seg.push_back(kImageEndTokenId);
++            }
++        } else {
++            seg.push_back(ids[i]);
++        }
++    }
++
++    if (img_idx == 0 && !image_hashes.empty()) {
++        // Head-fallback mode: no placeholder in prompt, prepend <|image_start|> + image + <|image_end|>.
++        std::vector<int32_t> rest = std::move(seg);
++        seg.clear();
++        seg.push_back(kImageStartTokenId);
++        flush_text();
++        emit_image(0);
++        seg.push_back(kImageEndTokenId);
++        seg.insert(seg.end(), rest.begin(), rest.end());
++    }
++
++    flush_text();
++    plan.total_tokens = static_cast<int>(plan.expanded_ids.size());
++    return plan;
++}
++
++// Clamp a raw longest-common-prefix match so multimodal reuse never splits inside an image span
++// and always leaves at least 1 trailing text token for generate() to compute logits on.
++inline int clamp_multimodal_prefix_reuse(const MultimodalPlan& plan, int matched_tokens) {
++    if (matched_tokens <= 0 || plan.total_tokens <= 1 || plan.segments.empty()) return 0;
++    if (plan.segments.back().is_image) return 0;
++    int reused = std::min(matched_tokens, plan.total_tokens - 1);
++    for (const auto& seg : plan.segments) {
++        if (seg.is_image && seg.start_pos < reused && reused < seg.end_pos) {
++            reused = seg.start_pos;
++            break;
++        }
++    }
++    return std::max(0, reused);
++}
++
++// Validate a candidate reused prefix length against the live target SWA ring and DFlash-2 KV ring.
++inline int validate_prefix_reuse(int cached, int total_prompt_tokens,
++                                 int target_sw_win, int target_swa_ring_cap, int64_t target_swa_oldest,
++                                 bool use_dflash, int draft_sw_win, int draft_block_size,
++                                 int64_t draft_kv_oldest, int64_t draft_kv_valid_from) {
++    if (cached <= 0) return 0;
++    if (target_swa_ring_cap > 0 && target_swa_oldest > 0) {
++        const int64_t earliest_target = std::max<int64_t>(
++            0, static_cast<int64_t>(cached) + 1 - target_sw_win);
++        if (earliest_target < target_swa_oldest) return 0;
++    }
++    if (use_dflash) {
++        const int64_t earliest_df = (draft_sw_win > 0)
++            ? std::max<int64_t>(
++                  0, static_cast<int64_t>(total_prompt_tokens) + draft_block_size - draft_sw_win)
++            : 0;
++        const int64_t df_floor = std::max(draft_kv_oldest, draft_kv_valid_from);
++        if (earliest_df < df_floor) return 0;
++    }
++    return cached;
++}
++
++// Longest-common-prefix match + optional boundary clamp + SWA/DFlash-2 ring validation.
++inline int match_prefix_ids(const std::vector<int32_t>& cached_prompt,
++                            const std::vector<int32_t>& expanded_ids,
++                            bool can_reuse,
++                            const std::function<int(int)>& clamp_fn,
++                            int target_sw_win, int target_swa_ring_cap, int64_t target_swa_oldest,
++                            bool use_dflash, int draft_sw_win, int draft_block_size,
++                            int64_t draft_kv_oldest, int64_t draft_kv_valid_from) {
++    const int n_prompt = static_cast<int>(expanded_ids.size());
++    if (!can_reuse || cached_prompt.empty() || n_prompt <= 1) return 0;
++    int cached = 0;
++    const int lim = std::min(n_prompt - 1, static_cast<int>(cached_prompt.size()));
++    while (cached < lim &&
++           cached_prompt[static_cast<size_t>(cached)] == expanded_ids[static_cast<size_t>(cached)]) {
++        ++cached;
++    }
++    if (cached > 0 && clamp_fn) cached = clamp_fn(cached);
++    return validate_prefix_reuse(
++        cached, n_prompt,
++        target_sw_win, target_swa_ring_cap, target_swa_oldest,
++        use_dflash, draft_sw_win, draft_block_size,
++        draft_kv_oldest, draft_kv_valid_from);
++}
++
++// Validate explicit pos0 > 0 continuation against KV corruption, initialized extent, target SWA ring,
++// and (when check_draft_floor is true at generate()) DFlash-2 draft KV ring bounds.
++// Uses 64-bit position arithmetic so callers never overflow pos0 + T before capacity checks.
++inline const char* validate_explicit_continuation(
++    int64_t pos0, int64_t total_end_pos, bool kv_corrupted, int kv_valid_end,
++    int target_sw_win, int target_swa_ring_cap, int64_t target_swa_oldest,
++    bool use_dflash, int draft_sw_win, int draft_block_size,
++    int64_t draft_kv_oldest, int64_t draft_kv_valid_from,
++    bool check_draft_floor) {
++    if (pos0 <= 0) return nullptr;
++    if (kv_corrupted) {
++        return "KV cache invalidated by previous cancellation; start from pos0=0";
++    }
++    if (pos0 > static_cast<int64_t>(kv_valid_end)) {
++        return "Explicit pos0 exceeds initialized KV extent";
++    }
++    if (target_swa_ring_cap > 0 && target_swa_oldest > 0) {
++        const int64_t earliest_target = std::max<int64_t>(0, pos0 + 1 - target_sw_win);
++        if (earliest_target < target_swa_oldest) {
++            return "Explicit pos0 needs SWA keys older than the live ring";
++        }
++    }
++    if (check_draft_floor && use_dflash) {
++        const int64_t earliest_df = (draft_sw_win > 0)
++            ? std::max<int64_t>(0, total_end_pos + draft_block_size - draft_sw_win)
++            : 0;
++        const int64_t df_floor = std::max(draft_kv_oldest, draft_kv_valid_from);
++        if (earliest_df < df_floor) {
++            return "Explicit pos0 needs DFlash-2 draft keys older than the live ring";
++        }
++    }
++    return nullptr;
++}
++
+ } // namespace strata::glimmer
+--- a/engine/src/glimmer/glimmer_vision.cpp
++++ b/engine/src/glimmer/glimmer_vision.cpp
+@@ -6,6 +6,7 @@
+ 
+ #include "glimmer_runtime_flags.hpp"
+ #include "glimmer_vision.hpp"
++#include "glimmer_protocol.hpp"
+ #include "glimmer_gguf.hpp"
+ #include "glimmer_host_dequant.hpp"
+ #include "glimmer_vision_kernels.hpp"
+@@ -1401,6 +1402,18 @@
+                                              VisionTrace* trace, std::string& err,
+                                              const std::function<bool()>& should_cancel) const {
+     if (!loaded_) { err = "vision encoder not loaded"; return false; }
++    std::vector<uint8_t> bytes;
++    if (!read_file_bytes(image_path, bytes, err)) return false;
++    return encode_image_bytes(bytes.data(), bytes.size(), out, err, should_cancel, trace);
++}
++
++bool GlimmerVision::encode_image_bytes(const uint8_t* data, size_t size, VisionImageResult& out, std::string& err,
++                                       const std::function<bool()>& should_cancel, VisionTrace* trace) const {
++    if (!loaded_) { err = "vision encoder not loaded"; return false; }
++    if (!data || size == 0 || size > static_cast<size_t>(std::numeric_limits<int>::max())) {
++        err = "failed to decode image: invalid buffer";
++        return false;
++    }
+ 
+     const auto t_start = std::chrono::steady_clock::now();
+     VisionGpuMode mode = gpu_mode_;
+@@ -1415,13 +1428,9 @@
+     }
+     const bool use_gpu_fast = (mode != VisionGpuMode::Off);
+     int img_w = 0, img_h = 0, img_c = 0;
+-    unsigned char* raw = stbi_load(image_path.c_str(), &img_w, &img_h, &img_c, 3);
+-    if (!raw) { err = "failed to decode image: " + image_path; return false; }
+-
+-    struct RawFreeGuard {
+-        unsigned char* p = nullptr;
+-        ~RawFreeGuard() { if (p) stbi_image_free(p); }
+-    } raw_guard{raw};
++    unsigned char* raw = stbi_load_from_memory(data, static_cast<int>(size), &img_w, &img_h, &img_c, 3);
++    if (!raw) { err = "failed to decode image bytes"; return false; }
++    std::unique_ptr<unsigned char, decltype(&stbi_image_free)> raw_guard(raw, &stbi_image_free);
+ 
+ #if defined(STRATA_VISION_CUDA)
+     struct GpuEncodeScope {
+@@ -1567,8 +1576,7 @@
+             }
+         });
+     }
+-    stbi_image_free(raw);
+-    raw_guard.p = nullptr;
++    raw_guard.reset();
+ 
+     // 2. Patch embedding: extract [n_patches, patch_k] in parallel, then tiled GEMM with patch_w0 (+ patch_w1).
+     const int patch_k = 3 * P * P;
+--- a/engine/src/glimmer/glimmer_vision.hpp
++++ b/engine/src/glimmer/glimmer_vision.hpp
+@@ -133,6 +133,11 @@
+     int patch_size() const { return patch_size_; }
+     int merge_size() const { return merge_size_; }
+ 
++    // Encode an in-memory PNG/JPEG/BMP byte buffer into [n_tokens, proj_dim] float32 embeddings.
++    // `should_cancel` works as in encode_image_file, `trace` as in encode_image_file_traced.
++    bool encode_image_bytes(const uint8_t* data, size_t size, VisionImageResult& out, std::string& err,
++                            const std::function<bool()>& should_cancel = nullptr, VisionTrace* trace = nullptr) const;
++
+     // Encode a PNG/JPEG/BMP image file into [n_tokens, proj_dim] float32 embeddings.
+     // Optional `should_cancel` callback is polled periodically; if it returns true, encoding
+     // aborts cleanly with err="cancelled" and returns false.
+--- a/engine/src/glimmer/hip/glimmer_hip_engine.cu
++++ b/engine/src/glimmer/hip/glimmer_hip_engine.cu
+@@ -22,6 +22,7 @@
+ #include "../glimmer_host_pool.hpp"
+ #include "../glimmer_kv_pool.hpp"
+ #include "../glimmer_planner.hpp"
++#include "../glimmer_protocol.hpp"
+ #include "../glimmer_suffix.hpp"
+ #include "../glimmer_vision.hpp"
+ #include "../nc_image_ids.hpp"
+@@ -805,6 +806,7 @@
+     int64_t target_swa_oldest = 0;
+     int64_t draft_kv_oldest = 0;
+     int64_t draft_kv_valid_from = 0;
++    int kv_valid_end = 0;
+ 
+     // Dual-GPU synchronization & staging
+     PinnedBuf<float> h_stage_res;
+@@ -854,6 +856,7 @@
+         target_swa_oldest = 0;
+         draft_kv_oldest = 0;
+         draft_kv_valid_from = 0;
++        kv_valid_end = 0;
+         kv_corrupted = true;
+     }
+ 
+@@ -905,9 +908,14 @@
+         h_tok_busy = false;
+     }
+ 
++    int active_target_swa_ring_cap() const noexcept {
++        return paged_batch_active ? batch_swa_cap : target_swa_ring_cap;
++    }
++
+     void note_target_kv_write(int pos0, int T) {
+-        if (target_swa_ring_cap > 0 && T > 0) {
+-            const int64_t evicted = static_cast<int64_t>(pos0) + T - target_swa_ring_cap;
++        const int cap = active_target_swa_ring_cap();
++        if (cap > 0 && T > 0) {
++            const int64_t evicted = static_cast<int64_t>(pos0) + T - cap;
+             if (evicted > target_swa_oldest) target_swa_oldest = evicted;
+         }
+     }
+@@ -3089,6 +3097,7 @@
+             if (!forward_paged_embeddings_slot(0, emb_f32, T, pos0, logit_mode, capture_taps, err)) {
+                 throw std::runtime_error("Paged embedding ingest failed: " + err);
+             }
++            note_target_kv_write(pos0, T);
+             return;
+         }
+         const int H = model.cfg.n_embd;
+@@ -3114,6 +3123,7 @@
+             if (!forward_paged_tokens_slot(0, token_ids, T, pos0, logit_mode, capture_taps, err)) {
+                 throw std::runtime_error("Paged solo forward failed: " + err);
+             }
++            note_target_kv_write(pos0, T);
+             return;
+         }
+         const int H = model.cfg.n_embd;
+@@ -4039,6 +4049,10 @@
+             batch_slots_state[0].swa_oldest = 0;
+             batch_slots_state[0].active = false;
+         }
++        kv_valid_end = 0;
++        target_swa_oldest = 0;
++        draft_kv_oldest = 0;
++        draft_kv_valid_from = 0;
+     }
+ 
+     int solo_prefill_chunk_cap() const noexcept {
+@@ -4061,6 +4075,7 @@
+         st.active = false;
+         st.pen_hist.clear();
+         if (paged_batch_active) {
++            if (slot == 0) invalidate_cache();
+             // Defer physical page release until post-sync fence so in-flight GPU ops never race.
+             kv_pool.release_from(slot, 0, batch_fence);
+             GLIMMER_CUDA_CHECK(cudaSetDevice(0));
+@@ -4115,6 +4130,7 @@
+         const double t0 = now_sec();
+         auto& st = batch_slots_state[static_cast<size_t>(slot)];
+         if (st.active) batch_cancel_impl(slot);
++        if (slot == 0) invalidate_cache();
+         // Windows WDDM pressure guard: auto-evict IQ repack first if local usage approaches DXGI budget.
+         if (!ws[0].is_uma && !repacked_entries.empty()) {
+             uint64_t wddm_b = 0, wddm_u = 0;
+@@ -4634,58 +4650,83 @@
+     impl_->invalidate_cache();
+ }
+ 
+-bool GlimmerEngine::encode_and_ingest_image(const std::string& image_path, int pos0,
+-                                            int& out_tokens, std::string& err,
+-                                            const std::function<bool(int done, int total)>& on_chunk,
+-                                            const std::function<bool()>& should_cancel) {
++int GlimmerEngine::match_cached_prefix(const std::vector<int32_t>& expanded_ids, bool reuse_prefix,
++                                       const std::function<int(int)>& clamp_fn) const {
++    return match_prefix_ids(
++        impl_->cached_prompt, expanded_ids,
++        !impl_->kv_corrupted && !impl_->paged_batch_active && reuse_prefix, clamp_fn,
++        impl_->target_sw_win, impl_->active_target_swa_ring_cap(), impl_->target_swa_oldest,
++        impl_->model.df_cfg.enabled, impl_->draft_sw_win, impl_->model.df_cfg.block_size,
++        impl_->draft_kv_oldest, impl_->draft_kv_valid_from);
++}
++
++bool GlimmerEngine::prepare_image(const std::string& image_path, uint64_t& out_hash, int& out_tokens,
++                                  std::vector<uint16_t>* out_bf16, std::string& err,
++                                  const std::function<bool()>& should_cancel) {
++    out_hash = 0;
++    out_tokens = 0;
++    if (out_bf16) out_bf16->clear();
+     if (!impl_->vision || !impl_->vision->loaded()) {
+         err = "no_mmproj";
+         return false;
+     }
+-    if (impl_->kv_corrupted && pos0 > 0) {
+-        throw std::runtime_error("KV cache invalidated by previous cancellation; start from pos0=0");
+-    }
+-    uint64_t hash = 0;
+-    const bool have_hash = nc_file_hash(image_path, hash);
++    std::vector<uint8_t> file_bytes;
++    if (!read_file_bytes(image_path, file_bytes, err)) return false;
++    const uint64_t hash = hash_image_bytes(file_bytes.data(), file_bytes.size());
++    const auto mix_cfg = [&](uint64_t h) {
++        return mix_vision_config_hash(h, impl_->vision->image_size(), impl_->vision->patch_size(),
++                                      impl_->vision->merge_size(), impl_->vision->proj_dim());
++    };
+     const int dim = impl_->vision->proj_dim();
+-    if (have_hash) {
+-        const int dh0 = impl_->image_cache.disk_hits;
+-        if (const auto* hit = impl_->image_cache.get(hash)) {
+-            if (dim == impl_->model.cfg.n_embd && hit->tokens > 0 &&
+-                hit->bf16.size() == static_cast<size_t>(hit->tokens) * static_cast<size_t>(dim)) {
+-                std::vector<float> emb(hit->bf16.size());
+-                for (size_t i = 0; i < hit->bf16.size(); ++i) {
+-                    const uint32_t bits = static_cast<uint32_t>(hit->bf16[i]) << 16;
+-                    std::memcpy(&emb[i], &bits, sizeof(float));
+-                }
+-                const bool from_disk = (impl_->image_cache.disk_hits > dh0);
+-                std::fprintf(stderr, "[glimmer] image cache hit (%s): hash=%016llx tokens=%d\n",
+-                             from_disk ? "disk" : "ram",
+-                             static_cast<unsigned long long>(hash), hit->tokens);
+-                ingest_embeddings(emb.data(), hit->tokens, pos0, on_chunk);
+-                out_tokens = hit->tokens;
+-                return true;
+-            }
++    const int dh0 = impl_->image_cache.disk_hits;
++    if (const auto* hit = impl_->image_cache.get(hash)) {
++        if (dim == impl_->model.cfg.n_embd && hit->tokens > 0 &&
++            hit->bf16.size() == static_cast<size_t>(hit->tokens) * static_cast<size_t>(dim)) {
++            const bool from_disk = (impl_->image_cache.disk_hits > dh0);
++            std::fprintf(stderr, "[glimmer] image cache hit (%s): hash=%016llx tokens=%d\n",
++                         from_disk ? "disk" : "ram",
++                         static_cast<unsigned long long>(hash), hit->tokens);
++            out_hash = mix_cfg(hash);
++            out_tokens = hit->tokens;
++            if (out_bf16) *out_bf16 = hit->bf16;
++            return true;
+         }
+     }
+     VisionImageResult res;
+-    if (!impl_->vision->encode_image_file(image_path, res, err, should_cancel)) return false;
++    if (!impl_->vision->encode_image_bytes(file_bytes.data(), file_bytes.size(), res, err, should_cancel)) return false;
+     if (res.proj_dim != impl_->model.cfg.n_embd) {
+         err = "mmproj proj_dim mismatch: got " + std::to_string(res.proj_dim) +
+               " expected " + std::to_string(impl_->model.cfg.n_embd);
+         return false;
+     }
+-    if (have_hash && res.n_tokens > 0 && !res.emb.empty()) {
+-        std::vector<uint16_t> bf16(res.emb.size());
+-        for (size_t i = 0; i < res.emb.size(); ++i) {
+-            uint32_t bits = 0;
+-            std::memcpy(&bits, &res.emb[i], sizeof(float));
+-            bf16[i] = static_cast<uint16_t>((bits + 0x7FFFu + ((bits >> 16) & 1u)) >> 16);
+-        }
+-        impl_->image_cache.put(hash, bf16, res.n_tokens, true);
++    if (res.n_tokens <= 0 || res.emb.size() != static_cast<size_t>(res.n_tokens) * static_cast<size_t>(res.proj_dim)) {
++        err = "vision encoder produced empty embeddings";
++        return false;
+     }
+-    ingest_embeddings(res.emb.data(), res.n_tokens, pos0, on_chunk);
++    std::vector<uint16_t> bf16 = pack_f32_to_bf16_rne(res.emb);
++    impl_->image_cache.put(hash, bf16, res.n_tokens, true);
++    out_hash = mix_cfg(hash);
+     out_tokens = res.n_tokens;
++    if (out_bf16) *out_bf16 = std::move(bf16);
++    return true;
++}
++
++bool GlimmerEngine::encode_and_ingest_image(const std::string& image_path, int pos0,
++                                            int& out_tokens, std::string& err,
++                                            const std::function<bool(int done, int total)>& on_chunk,
++                                            const std::function<bool()>& should_cancel) {
++    if (const char* ce = validate_explicit_continuation(
++            pos0, pos0, impl_->kv_corrupted, impl_->kv_valid_end,
++            impl_->target_sw_win, impl_->active_target_swa_ring_cap(), impl_->target_swa_oldest,
++            impl_->model.df_cfg.enabled, impl_->draft_sw_win, impl_->model.df_cfg.block_size,
++            impl_->draft_kv_oldest, impl_->draft_kv_valid_from, false)) {
++        throw std::runtime_error(ce);
++    }
++    uint64_t hash = 0;
++    std::vector<uint16_t> bf16;
++    if (!prepare_image(image_path, hash, out_tokens, &bf16, err, should_cancel)) return false;
++    std::vector<float> emb = unpack_bf16_to_f32(bf16);
++    ingest_embeddings(emb.data(), out_tokens, pos0, on_chunk);
+     return true;
+ }
+ 
+@@ -4693,12 +4734,17 @@
+                                    const std::function<bool(int done, int total)>& on_chunk) {
+     if (T <= 0 || !token_ids) return;
+     if (pos0 < 0) throw std::invalid_argument("prefill_tokens pos0 must be >= 0");
+-    if (impl_->kv_corrupted && pos0 > 0) {
+-        throw std::runtime_error("KV cache invalidated by previous cancellation; start from pos0=0");
+-    }
+-    if (pos0 + T > impl_->max_ctx) {
++    const int64_t end64 = static_cast<int64_t>(pos0) + static_cast<int64_t>(T);
++    if (end64 > impl_->max_ctx) {
+         throw std::runtime_error("prefill_tokens exceeds max_context");
+     }
++    if (const char* ce = validate_explicit_continuation(
++            pos0, end64, impl_->kv_corrupted, impl_->kv_valid_end,
++            impl_->target_sw_win, impl_->active_target_swa_ring_cap(), impl_->target_swa_oldest,
++            impl_->model.df_cfg.enabled, impl_->draft_sw_win, impl_->model.df_cfg.block_size,
++            impl_->draft_kv_oldest, impl_->draft_kv_valid_from, false)) {
++        throw std::runtime_error(ce);
++    }
+     if (impl_->paged_batch_active && impl_->batch_active_count_impl() > 0) {
+         throw std::runtime_error("Cannot run solo prefill_tokens while batch slots are active");
+     }
+@@ -4709,6 +4755,7 @@
+         impl_->target_swa_oldest = 0;
+         impl_->draft_kv_oldest = 0;
+         impl_->draft_kv_valid_from = 0;
++        impl_->kv_valid_end = 0;
+     }
+     impl_->ensure_kv_mapped(pos0 + T);
+     const int chunk_cap = impl_->solo_prefill_chunk_cap();
+@@ -4743,6 +4790,7 @@
+ #endif
+     }
+     if (pos0 == 0) impl_->kv_corrupted = false;
++    impl_->kv_valid_end = pos0 + T;
+     inv_guard.disarm();
+ }
+ 
+@@ -4750,12 +4798,17 @@
+                                       const std::function<bool(int done, int total)>& on_chunk) {
+     if (T <= 0 || !emb_f32) return;
+     if (pos0 < 0) throw std::invalid_argument("ingest_embeddings pos0 must be >= 0");
+-    if (impl_->kv_corrupted && pos0 > 0) {
+-        throw std::runtime_error("KV cache invalidated by previous cancellation; start from pos0=0");
+-    }
+-    if (pos0 + T > impl_->max_ctx) {
++    const int64_t end64 = static_cast<int64_t>(pos0) + static_cast<int64_t>(T);
++    if (end64 > impl_->max_ctx) {
+         throw std::runtime_error("ingest_embeddings exceeds max_context");
+     }
++    if (const char* ce = validate_explicit_continuation(
++            pos0, end64, impl_->kv_corrupted, impl_->kv_valid_end,
++            impl_->target_sw_win, impl_->active_target_swa_ring_cap(), impl_->target_swa_oldest,
++            impl_->model.df_cfg.enabled, impl_->draft_sw_win, impl_->model.df_cfg.block_size,
++            impl_->draft_kv_oldest, impl_->draft_kv_valid_from, false)) {
++        throw std::runtime_error(ce);
++    }
+     if (impl_->paged_batch_active && impl_->batch_active_count_impl() > 0) {
+         throw std::runtime_error("Cannot run solo ingest_embeddings while batch slots are active");
+     }
+@@ -4766,6 +4819,7 @@
+         impl_->target_swa_oldest = 0;
+         impl_->draft_kv_oldest = 0;
+         impl_->draft_kv_valid_from = 0;
++        impl_->kv_valid_end = 0;
+     }
+     impl_->ensure_kv_mapped(pos0 + T);
+     const int chunk_cap = impl_->solo_prefill_chunk_cap();
+@@ -4802,6 +4856,7 @@
+ #endif
+     }
+     if (pos0 == 0) impl_->kv_corrupted = false;
++    impl_->kv_valid_end = pos0 + T;
+     inv_guard.disarm();
+ }
+ 
+@@ -4948,20 +5003,27 @@
+     RunStats& stats, const std::function<bool(const std::vector<int32_t>&)>& on_delta,
+     int pos0_override,
+     const std::function<bool(int done, int total, double elapsed_ms)>& on_prefill,
+-    const std::vector<int32_t>* penalty_prompt_override) {
++    const std::vector<int32_t>* penalty_prompt_override,
++    const std::vector<int32_t>* cache_prefix_override) {
+ 
+     const double t_start = now_sec();
+     const auto& cfg = impl_->model.cfg;
+     const int n_prompt = static_cast<int>(prompt_ids.size());
+     const int start_pos = (pos0_override >= 0) ? pos0_override : 0;
+-    if (n_prompt <= 0 || start_pos + n_prompt + max_tokens > impl_->max_ctx) {
++    if (n_prompt <= 0 ||
++        static_cast<int64_t>(start_pos) + static_cast<int64_t>(n_prompt) + static_cast<int64_t>(max_tokens) > impl_->max_ctx) {
+         throw std::runtime_error("Prompt + max_tokens exceeds max_context");
+     }
+     if (opts.penalties_active()) {
+         Impl::validate_penalties(opts);
+     }
+-    if (impl_->kv_corrupted && pos0_override > 0) {
+-        throw std::runtime_error("KV cache invalidated by previous cancellation; start from pos0=0");
++    if (const char* ce = validate_explicit_continuation(
++            pos0_override, static_cast<int64_t>(start_pos) + static_cast<int64_t>(n_prompt),
++            impl_->kv_corrupted, impl_->kv_valid_end,
++            impl_->target_sw_win, impl_->active_target_swa_ring_cap(), impl_->target_swa_oldest,
++            impl_->model.df_cfg.enabled, impl_->draft_sw_win, impl_->model.df_cfg.block_size,
++            impl_->draft_kv_oldest, impl_->draft_kv_valid_from, true)) {
++        throw std::runtime_error(ce);
+     }
+     if (impl_->paged_batch_active && impl_->batch_active_count_impl() > 0) {
+         throw std::runtime_error("Cannot run solo generate while batch slots are active");
+@@ -4972,26 +5034,12 @@
+     const bool greedy_fast = (opts.temperature <= 0.0f && !pen_on);
+     impl_->ensure_kv_mapped(start_pos + n_prompt + max_tokens + (use_dflash ? impl_->model.df_cfg.block_size : 0));
+ 
+-    int cached = 0;
+-    if (!impl_->kv_corrupted && !impl_->paged_batch_active && pos0_override < 0 &&
+-        reuse_prefix && !impl_->cached_prompt.empty()) {
+-        const int lim = std::min(n_prompt - 1, static_cast<int>(impl_->cached_prompt.size()));
+-        while (cached < lim && impl_->cached_prompt[static_cast<size_t>(cached)] == prompt_ids[static_cast<size_t>(cached)]) {
+-            ++cached;
+-        }
+-        if (cached > 0 && impl_->target_swa_ring_cap > 0 && impl_->target_swa_oldest > 0) {
+-            const int64_t earliest_target = std::max<int64_t>(
+-                0, static_cast<int64_t>(cached) + 1 - impl_->target_sw_win);
+-            if (earliest_target < impl_->target_swa_oldest) cached = 0;
+-        }
+-        if (cached > 0 && use_dflash) {
+-            const int64_t earliest_df = (impl_->draft_sw_win > 0)
+-                ? std::max<int64_t>(0, static_cast<int64_t>(n_prompt) + impl_->model.df_cfg.block_size - impl_->draft_sw_win)
+-                : 0;
+-            const int64_t df_floor = std::max(impl_->draft_kv_oldest, impl_->draft_kv_valid_from);
+-            if (earliest_df < df_floor) cached = 0;
+-        }
+-    }
++    int cached = (pos0_override < 0) ? match_cached_prefix(prompt_ids, reuse_prefix) : 0;
++    const bool keep_override_cache =
++        cache_prefix_override != nullptr &&
++        pos0_override >= 0 &&
++        !impl_->paged_batch_active &&
++        static_cast<int>(cache_prefix_override->size()) == pos0_override + n_prompt;
+     if (cached == 0 && start_pos == 0) {
+         impl_->release_solo_paged_slot0();
+         impl_->target_swa_oldest = 0;
+@@ -5127,12 +5175,17 @@
+     if (on_delta && !on_delta({tok})) {
+         if (pos0_override < 0 && !impl_->paged_batch_active) {
+             impl_->cached_prompt = prompt_ids;
++            impl_->kv_valid_end = static_cast<int>(impl_->cached_prompt.size());
++        } else if (keep_override_cache) {
++            impl_->cached_prompt = *cache_prefix_override;
++            impl_->kv_valid_end = static_cast<int>(impl_->cached_prompt.size());
+         } else {
+             impl_->release_solo_paged_slot0();
+             impl_->cached_prompt.clear();
+             impl_->target_swa_oldest = 0;
+             impl_->draft_kv_oldest = 0;
+             impl_->draft_kv_valid_from = 0;
++            impl_->kv_valid_end = 0;
+         }
+         stats.generated_tokens = static_cast<int>(generated.size());
+         stats.wall_s = now_sec() - t_start;
+@@ -5152,7 +5205,7 @@
+     // Decoupled Suffix Lookahead: runs cleanly standalone (NO DFlash-2 required) AND chained ahead of DFlash-2!
+     const bool suffix_active = impl_->use_suffix && (opts.temperature <= 0.0f || impl_->use_ze_spec);
+     if (suffix_active) {
+-        impl_->suffix.reset(prompt_ids, tok);
++        impl_->suffix.reset(penalty_prompt_override ? *penalty_prompt_override : prompt_ids, tok);
+     }
+ 
+     auto emit_one_width1 = [&](bool capture_taps) -> bool {
+@@ -5485,13 +5538,23 @@
+ 
+     if (pos0_override < 0 && !impl_->paged_batch_active) {
+         impl_->cached_prompt = prompt_ids;
+-        impl_->cached_prompt.insert(impl_->cached_prompt.end(), generated.begin(), generated.end() - 1);
++        if (generated.size() > 1) {
++            impl_->cached_prompt.insert(impl_->cached_prompt.end(), generated.begin(), generated.end() - 1);
++        }
++        impl_->kv_valid_end = static_cast<int>(impl_->cached_prompt.size());
++    } else if (keep_override_cache) {
++        impl_->cached_prompt = *cache_prefix_override;
++        if (generated.size() > 1) {
++            impl_->cached_prompt.insert(impl_->cached_prompt.end(), generated.begin(), generated.end() - 1);
++        }
++        impl_->kv_valid_end = static_cast<int>(impl_->cached_prompt.size());
+     } else {
+         impl_->release_solo_paged_slot0();
+         impl_->cached_prompt.clear();
+         impl_->target_swa_oldest = 0;
+         impl_->draft_kv_oldest = 0;
+         impl_->draft_kv_valid_from = 0;
++        impl_->kv_valid_end = 0;
+     }
+     inv_guard.disarm();
+     return generated;

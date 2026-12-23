@@ -78,7 +78,9 @@
   `clients`.
   `den/aspects/llm/` runs llama-server as a router; each file in a `models/`
   subdirectory is a preset that clients select by file name. The `llm` aspect
-  is relic's GPU stack (`models/gpu/`); `llm-cpu` is coagulation's CPU-only
+  is relic's GPU stack (`models/gpu/`), which also has `strata.service`: llama-swap
+  taking turns between Strata's models and Citri's Muse Glimmer (`strata.nix`).
+  `agent-models.nix` lists the local models for omp, Kilo and OpenCode; `llm-cpu` is coagulation's CPU-only
   stack: llama-swap starting ik_llama.cpp's llama-server per preset
   (`models/cpu/`, files in `/var/lib/llm-models`), with Open WebUI in front.
 - Each host explicitly declares `users.chris`. `users/chris/default.nix` owns the
@@ -159,9 +161,10 @@
   on local recipes, using a package's `passthru.updateScript` when it defines one.
 - `scripts/deploy-prism.sh` runs `nix flake update prism` and commits the `flake.lock` change
   locally. Run it only when asked: it makes a commit and moves one input.
-- `scripts/strata-ab/ab.sh` A/B-tests relic's Strata settings through runtime drop-ins
-  and restores the unit, sysctls and Strata's launch choices on exit; `compare.py` pairs
-  answers to the same prompt. It stops Maya, since the model servers share the GPU.
+- `scripts/strata-ab/ab.sh` A/B-tests relic's Strata settings through runtime drop-ins,
+  for Qwen or, with `--model glimmer`, Muse Glimmer. It restores the unit, sysctls and
+  Strata's launch choices on exit; `compare.py` pairs answers to the same prompt. It stops
+  Maya, since the model servers share the GPU.
 - `scripts/llama-ab/ab.sh` runs the same benchmark against llama-server builds and flags
   on Strata's Qwen3.8-Flash-Next model, as a transient unit sandboxed like
   `llama-cpp.service`; its results read with the same `compare.py`.

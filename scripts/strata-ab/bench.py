@@ -21,6 +21,7 @@ import statistics
 import subprocess
 import sys
 import time
+import urllib.error
 import urllib.request
 
 DECODE_PROMPTS = {
@@ -62,7 +63,17 @@ DECODE_PROMPTS = {
 }
 
 
-def decode_prompt(kind, subject_index):
+EDIT_FILES = 6
+
+
+def decode_prompt(kind, subject_index, corpus):
+    if kind == "edit":
+        # What a coding agent does most: write back a file from the prompt with small changes. Engines
+        # that draft by copying from the context show it here and nowhere else.
+        files = sorted(f for p in corpus for f in pathlib.Path(p).rglob("*.py") if 6000 <= f.stat().st_size <= 11000)
+        f = files[subject_index % EDIT_FILES]
+        return ("Add a module-level logger to this file and a debug log line at the start of every function. Change "
+                f"nothing else. Reply with the complete file.\n\n# {f.name}\n```python\n{f.read_text()}\n```")
     template, subjects = DECODE_PROMPTS[kind]
     return template.format(subjects[subject_index % len(subjects)])
 
@@ -86,22 +97,25 @@ def http(url, body=None, timeout=1800):
 
 
 def engine_pid():
-    # The engine names its main thread strata-host, so match its command line.
-    r = subprocess.run(["pgrep", "-u", "strata", "-f", "/components/engine/.*/strata --serve"],
+    # The engine names its main thread strata-host, so match its command line. A model with its own
+    # engine, such as Glimmer, runs .../components/shapes/glimmer/engine/<version>/strata-glimmer.
+    r = subprocess.run(["pgrep", "-u", "strata", "-f", "/components/(shapes/[^/]+/)?engine/[^ ]*/strata[^ /]* --serve"],
                        capture_output=True, text=True)
     pids = r.stdout.split()
     return pids[0] if pids else None
 
 
 def evicted_ms(pid):
-    if pid is None:
+    return kfd_sum(pid, "stats_*/evicted_ms")
+
+
+def kfd_sum(pid, pattern):
+    """A per-GPU KFD counter of the engine, summed: the iGPU has an entry too and it stays 0."""
+    try:
+        values = [int(p.read_text()) for p in pathlib.Path(f"/sys/class/kfd/kfd/proc/{pid}").glob(pattern)]
+    except (OSError, ValueError):
         return None
-    for p in pathlib.Path(f"/sys/class/kfd/kfd/proc/{pid}").glob("stats_*/evicted_ms"):
-        try:
-            return int(p.read_text().strip())
-        except (OSError, ValueError):
-            return None
-    return None
+    return sum(values) if values else None
 
 
 def newest_since(base, t0):
@@ -111,13 +125,16 @@ def newest_since(base, t0):
     return rec if (rec.get("time") or 0) >= t0 - 1 else {}
 
 
+# Set by --sampled: leave temperature, top_k and top_p out, so that the server's own values apply.
+SAMPLED = False
+
+
 def chat(base, model, content, max_tokens, tune, thinking, logprobs=False, backend="strata"):
     body = {
         "model": model,
         "messages": [{"role": "user", "content": content}],
         "max_tokens": max_tokens,
-        "temperature": 0,
-        "top_k": 1,
+        **({} if SAMPLED else {"temperature": 0, "top_k": 1}),
         "seed": 42,
         "stream": False,
         "chat_template_kwargs": {"enable_thinking": thinking},
@@ -165,6 +182,9 @@ def run_one(base, model, kind, content, max_tokens, tune, thinking, pid, backend
     wall = time.time() - t0
     e1 = evicted_ms(pid)
     rec = llama_record(resp) if backend == "llama" else newest_since(base, t0)
+    if rec.get("prompt_read") is None and rec.get("prompt_total") is not None:
+        # Glimmer's engine does not report the tokens it read.
+        rec["prompt_read"] = rec["prompt_total"] - (rec.get("reused") or 0)
     usage = resp.get("usage") or {}
     return {
         "kind": kind,
@@ -181,15 +201,18 @@ def run_one(base, model, kind, content, max_tokens, tune, thinking, pid, backend
         "drafts_offered": rec.get("drafts_offered"),
         "drafts_accepted": rec.get("drafts_accepted"),
         "evicted_ms_delta": None if e0 is None or e1 is None else e1 - e0,
-        "text_head": ((resp.get("choices") or [{}])[0].get("message") or {}).get("content", "")[:80],
+        "text_head": (((resp.get("choices") or [{}])[0].get("message") or {}).get("content") or "")[:80],
     }
 
 
 def memory_snapshot(pid):
-    """GiB: the engine's resident and locked memory, the service cgroup's peak, and what the host has left."""
+    """GiB: the engine's VRAM, resident and locked memory, the service cgroup's peak, and what the host has left."""
     def gib(kib):
         return round(kib / 2**20, 1)
     out = {}
+    vram = kfd_sum(pid, "vram_*")
+    if vram is not None:
+        out["VRAM"] = gib(vram // 1024)
     try:
         for line in pathlib.Path(f"/proc/{pid}/status").read_text().splitlines():
             key, _, val = line.partition(":")
@@ -207,38 +230,50 @@ def memory_snapshot(pid):
 
 def first_token_dists(base, model, corpus, backend="strata"):
     """First-token top-20 logprobs: the short prompts, then four ~4K-token prompts that the prompt path
-    reads in batches (the matrix-core prompt switches only act on those). Identical text in every arm."""
+    reads in batches (the matrix-core prompt switches only act on those). Identical text in every arm.
+    None for an engine without logprobs (Glimmer's answers such a request with 400)."""
     probes = list(KL_PROMPTS)
     if corpus:
         text = corpus_text(corpus, 4 * 13500)
         probes += [text[i * 13500:(i + 1) * 13500] + "\n\nSummarise the code above in one sentence." for i in range(4)]
     dists = []
     for p in probes:
-        resp = chat(base, model, p, 1, None, False, logprobs=True, backend=backend)
+        try:
+            resp = chat(base, model, p, 1, None, False, logprobs=True, backend=backend)
+        except urllib.error.HTTPError as e:
+            if e.code != 400:
+                raise
+            return None
         lp = (((resp.get("choices") or [{}])[0].get("logprobs") or {}).get("content") or [{}])[0]
         dists.append({a["token"]: a["logprob"] for a in lp.get("top_logprobs", [])})
     return dists
 
 
 def main():
+    global SAMPLED
     ap = argparse.ArgumentParser()
     ap.add_argument("--url", default="http://127.0.0.1:8081")
     ap.add_argument("--label", required=True)
     ap.add_argument("--out", required=True, help="directory for <label>.json")
     ap.add_argument("--rounds", type=int, default=3,
                     help="rounds of every kind; with N per-request arms, N rounds rotate each through N subjects")
-    ap.add_argument("--kinds", default="", help="comma list of prompt kinds (default: all)")
-    ap.add_argument("--max-tokens", type=int, default=512)
+    ap.add_argument("--kinds", default="code,edit,refactor",
+                    help=f"comma list of prompt kinds, of edit (needs --corpus),{','.join(DECODE_PROMPTS)}")
+    ap.add_argument("--sampled", action="store_true",
+                    help="sample as the server is set to, not greedily: Glimmer's engine drafts differently then")
+    ap.add_argument("--max-tokens", type=int, default=4096,
+                    help="answer limit; a short one times only the thinking of a model that cannot switch it off")
     ap.add_argument("--thinking", action="store_true", help="leave the model's thinking on")
     ap.add_argument("--tune", action="append", default=[],
                     help='per-request arm as JSON, e.g. \'{"pcie_frac": 0.2}\'; repeatable. "{}" is the default arm')
     ap.add_argument("--prefill", default="16000,64000", help="fresh prompt sizes in tokens, comma list, '' for none")
-    ap.add_argument("--long-tokens", type=int, default=256, help="answer length after each fresh long prompt")
+    ap.add_argument("--long-tokens", type=int, default=1024, help="answer length after each fresh long prompt")
     ap.add_argument("--corpus", action="append", default=[], help="directory of .py files for long prompts")
     ap.add_argument("--backend", choices=["strata", "llama"], default="strata")
     ap.add_argument("--pid", help="engine pid for the KFD eviction counter (default: find Strata's engine)")
     args = ap.parse_args()
 
+    SAMPLED = args.sampled
     base = args.url.rstrip("/")
     model = http(base + "/v1/models")["data"][0]["id"]
     pid = args.pid or engine_pid()
@@ -252,17 +287,17 @@ def main():
     # Warm-up: the first request after a start pays one-time costs.
     run_one(base, model, "warmup", "Say hello in five words.", 32, None, args.thinking, pid, backend)
 
-    kinds = [k for k in args.kinds.split(",") if k] if args.kinds else list(DECODE_PROMPTS)
+    kinds = [k for k in args.kinds.split(",") if k]
     for r in range(args.rounds):
         for kind in kinds:
             order = list(enumerate(arms))
             rnd.shuffle(order)
             for ti, tune in order:
                 subject = r + ti
-                rec = run_one(base, model, kind, decode_prompt(kind, subject), args.max_tokens, tune or None,
+                rec = run_one(base, model, kind, decode_prompt(kind, subject, args.corpus), args.max_tokens, tune or None,
                               args.thinking, pid, backend)
                 rec["round"] = r
-                rec["subject"] = subject % len(DECODE_PROMPTS[kind][1])
+                rec["subject"] = subject % (EDIT_FILES if kind == "edit" else len(DECODE_PROMPTS[kind][1]))
                 results["decode"].append(rec)
                 print(f"{args.label} r{r} {kind:8s} {json.dumps(tune):24s} "
                       f"{rec['decode_tok_s']} tok/s  {rec['completion_tokens']} tok  hit {rec['hit_rate']}  "
