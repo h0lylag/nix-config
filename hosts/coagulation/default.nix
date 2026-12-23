@@ -39,6 +39,7 @@
             ./podman/default.nix
             ./libvirt/default.nix
             ../../modules/mail2discord.nix
+            ./services/omniroute.nix
             ./services/samba.nix
             ./services/silverbullet.nix
             ./services/smartmon-helper.nix
