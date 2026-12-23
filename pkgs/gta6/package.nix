@@ -12,12 +12,15 @@
 
 let
   pname = "gta6";
-  version = "0-unstable-2026-12-19";
+  version = "0-unstable-2026-12-23";
 
   # relic's 970 EVO data disk, so the ~240 GiB install stays off the boot
   # drive. GTA6_DIR overrides it.
   mount-point = "/mnt/nvme-970";
   state-dir = "${mount-point}/Games/gta6";
+
+  # Kerosene left the PengVIn tree in 0.3.1; both channels load the community port.
+  kerosene = callPackage ./build/kerosene.nix { };
 
   runners = {
     # PengVIn, the AMD-focused native Linux layer. Pinned at the main tip: its
@@ -25,29 +28,31 @@ let
     # Radicle node, which Nix cannot follow, so bumps are deliberate.
     pengvin = callPackage ./runtime/pengvin.nix {
       description = "PengVIn stable: mod loader with Kerosene, Cheat Menu, Villain Wear";
+      inherit kerosene;
       pengvin = callPackage ./build/pengvin.nix {
-        version = "0.3.0";
+        version = "0.3.1";
         src = fetchFromRadicle {
           seed = "iris.radicle.network";
           repo = "rad:z2K8fticzSEZb5PF9YDFk2GHY3V3b";
-          rev = "bd66bedcb0c35edd55cee7e90a3a0a9e207dce47";
-          hash = "sha256-+ActWcf2rV1nOIIDdbHGiRLF94sw0rfBeuM0vv3Jc4s=";
+          rev = "2aba0df3a036603e61fdfbdd8408781f5c2bd4c9";
+          hash = "sha256-Moirf8AmmBdxnlpvQHBgMyB40cGCfTf3RJlRY2tJ9PI=";
         };
-        cargoHash = "sha256-uubSKX+hFQ3NqdDHeUc1v9jNzfJHCbW6IFmzoUn/3Gw=";
+        cargoHash = "sha256-VRIjp1DMWx2nr+8UZUwzB1Y/9OSnXObQlcasqTIHs+A=";
       };
     };
     # The unstable channel, ahead of stable on engine fixes.
     pengvin-unstable = callPackage ./runtime/pengvin.nix {
       description = "PengVIn unstable: mod loader with Kerosene, Cheat Menu, Villain Wear";
+      inherit kerosene;
       pengvin = callPackage ./build/pengvin.nix {
-        version = "0.3.0-unstable-2026-12-19";
+        version = "0.3.1-unstable-2026-12-23";
         src = fetchFromRadicle {
           seed = "iris.radicle.network";
           repo = "rad:z2K8fticzSEZb5PF9YDFk2GHY3V3b";
-          rev = "1fce0e4197be672b726489cf843772180e146ce9";
-          hash = "sha256-NJqwBjnoL1bHEb0mCRFjMDinadZeQZFYpIrlrmuPkX8=";
+          rev = "46cf46abb348c6881ee5e1a53b1e6764a8a5bf50";
+          hash = "sha256-H38E+hpY+xitEb1AVQpdg5WcqtWm2OdBHGOVgop34qE=";
         };
-        cargoHash = "sha256-vWyXqjrK8fzyqrbogejDWf296CHKPwJz4kj34TflSVc=";
+        cargoHash = "sha256-qkiIwYDtYRjpASrtYupPpFvz5yY38YWXAGZFE91c1gc=";
       };
     };
   };

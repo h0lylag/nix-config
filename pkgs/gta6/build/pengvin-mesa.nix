@@ -1,6 +1,7 @@
 {
   mesa,
   fetchFromGitLab,
+  git,
   pengvin,
 }:
 
@@ -47,5 +48,9 @@
       mkdir -p $opencl $spirv2dxil $cross_tools
     '';
     postFixup = "";
-    patches = (old.patches or [ ]) ++ [ "${pengvin.src}/patches/mesa.patch" ];
+    # As upstream applies it: GNU patch misplaces a hunk in radv_cmd_buffer.c.
+    nativeBuildInputs = old.nativeBuildInputs ++ [ git ];
+    postPatch = (old.postPatch or "") + ''
+      git apply ${pengvin.src}/patches/mesa.patch
+    '';
   })

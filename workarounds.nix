@@ -141,6 +141,7 @@ in
 
     gta6-pengvin-toolchain = {
       files = [
+        "pkgs/gta6/build/kerosene.nix"
         "pkgs/gta6/build/pengvin.nix"
         "pkgs/gta6/build/rust-pengvin.nix"
       ];
@@ -155,7 +156,7 @@ in
         "pkgs/gta6/runtime/pengvin.nix"
       ];
       why = "PengVIn needs a patched RADV and its mesa.patch targets Mesa 26.3.1 (commit fec8830); the ACO hunks fail on the 26.3.2 that nixpkgs ships, so build/pengvin-mesa.nix overrides nixpkgs' mesa with that gitlab commit, AMD Vulkan only.";
-      removeWhen = "PengVIn's mesa.patch applies to nixpkgs' own mesa (its pinned TAG in crates/pengvin-core/src/radv.rs moves to the version nixpkgs ships): then drop the source override and keep only the patch.";
+      removeWhen = "PengVIn's mesa.patch applies to nixpkgs' own mesa (its pinned TAG in crates/pengvin-core/src/radv.rs, mesa.rs on unstable, moves to the version nixpkgs ships): then drop the source override and keep only the patch.";
       ready = null;
     };
 

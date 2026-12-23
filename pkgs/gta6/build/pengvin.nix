@@ -7,7 +7,6 @@
   libbpf,
   pkg-config,
   zstd,
-  stdenv,
   patchelf,
   sqlite,
   glslang,
@@ -26,7 +25,7 @@ let
     cargo = rust;
   };
   # The workspace's packaged mods, staged like upstream's bundled builds
-  # (apps/pengvin/src/mod_builds.rs); Kerosene is built beside them.
+  # (apps/pengvin/src/mod_builds.rs).
   mods = [
     "cheat-menu"
     "villain-wear"
@@ -43,8 +42,6 @@ rustPlatform.buildRustPackage {
   cargoBuildFlags = [
     "-p"
     "pengvin"
-    "-p"
-    "kerosene"
   ]
   ++ lib.concatMap (m: [
     "-p"
@@ -52,21 +49,17 @@ rustPlatform.buildRustPackage {
   ]) mods;
 
   # Mods are cdylibs; the cargo hook puts them in lib/. Each package's extras
-  # (the files upstream installs beside the library) and Kerosene's data ride
-  # along for the runner to stage.
+  # (the files upstream installs beside the library) ride along for the runner
+  # to stage.
   postInstall = ''
     for m in ${lib.escapeShellArgs mods}; do
       for f in mod.toml icon.svg release-render.txt; do
         if [[ -f mods/$m/$f ]]; then install -Dm644 mods/$m/$f $out/share/pengvin/mods/$m/$f; fi
       done
     done
-    mkdir -p $out/share/pengvin/mods/Kerosene-data
-    cp -r mods/kerosene/upstream/data/. $out/share/pengvin/mods/Kerosene-data/
-    cp -r mods/kerosene/data/. $out/share/pengvin/mods/Kerosene-data/
   '';
 
-  # rustc links zstd and sqlite without an rpath, and the mod libraries need the
-  # C++ runtime.
+  # rustc links zstd and sqlite without an rpath.
   postFixup = ''
     patchelf --add-rpath ${
       lib.makeLibraryPath [
@@ -74,7 +67,6 @@ rustPlatform.buildRustPackage {
         sqlite
       ]
     } $out/bin/pengvin
-    patchelf --add-rpath ${lib.makeLibraryPath [ stdenv.cc.cc.lib ]} $out/lib/libkerosene.so
   '';
 
   # pengvin-kernel's build script compiles src/probes.bpf.c to a BPF object

@@ -18,6 +18,8 @@
   description ? "PengVIn, the native Linux layer",
   # The built native engine; the recipe only execs it.
   pengvin,
+  # The community Kerosene package.
+  kerosene,
 }:
 
 let
@@ -34,7 +36,7 @@ writeShellApplication {
   ];
 
   passthru = {
-    inherit pengvin radv;
+    inherit pengvin kerosene radv;
     inherit description;
   };
 
@@ -94,38 +96,33 @@ writeShellApplication {
     }
 
     # The folder PengVIn loads mods from, laid out as upstream's bundled builds
-    # do it (apps/pengvin/src/install/kerosene.rs, mod_builds.rs). Kerosene is
-    # switched by its name: the build goes over Kerosene.so or
-    # Kerosene.so.disabled, whichever the Mods tab left, and is on when neither
-    # exists. The files Kerosene ships overwrite their old copies; those it
-    # writes itself are not among them. Libraries are copied, since the loader
-    # rejects links out of the folder; state.toml is seeded once and belongs to
-    # the Mods tab after that.
+    # do it (apps/pengvin/src/mod_builds.rs), with the community Kerosene as one
+    # more package. Kerosene copies its own data to .pengvin/data/Kerosene at
+    # start. Libraries are copied, since the loader rejects links out of the
+    # folder; state.toml is seeded once and belongs to the Mods tab after that.
     stage_mods() {
-      local mods="$data/PengVIn/mods" share=${pengvin}/share/pengvin/mods m lib kerosene
-      mkdir -p "$mods/.pengvin/data/Kerosene"
-      cp -r --no-preserve=mode "$share/Kerosene-data/." "$mods/.pengvin/data/Kerosene/"
-      # Older recipes reinstalled Kerosene.so beside a switched-off copy; off wins.
-      if [[ -e "$mods/Kerosene.so.disabled" ]]; then
-        rm -f "$mods/Kerosene.so"
-        kerosene="$mods/Kerosene.so.disabled"
-      else
-        kerosene="$mods/Kerosene.so"
-      fi
-      install -m644 ${pengvin}/lib/libkerosene.so "$kerosene"
+      local mods="$data/PengVIn/mods" share=${pengvin}/share/pengvin/mods m lib on=true
+      local state_file="$mods/.pengvin/state.toml"
+      mkdir -p "$mods/.pengvin" "$mods/kerosene"
+      cp -r --no-preserve=mode ${kerosene}/share/kerosene/. "$mods/kerosene/"
       for m in ${lib.escapeShellArgs pengvin.mods}; do
         lib="lib''${m//-/_}.so"
         mkdir -p "$mods/$m"
         install -m644 "$share/$m/"* "$mods/$m/"
         install -m644 "${pengvin}/lib/$lib" "$mods/$m/$lib"
       done
-      if [[ ! -e "$mods/.pengvin/state.toml" ]]; then
-        printf '[enabled]\nKerosene = true\ncheat-menu = true\nvillain-wear = false\n' > "$mods/.pengvin/state.toml"
-      elif ! grep -q '^"\?Kerosene"\? *=' "$mods/.pengvin/state.toml"; then
-        # The loader treats a mod with no entry as off. Add Kerosene when the file
-        # has no line for it, and leave an explicit false alone.
-        sed -i '/^\[enabled\]/a Kerosene = true' "$mods/.pengvin/state.toml"
+      # A switched-off Kerosene.so from before 0.3.1 keeps the package off.
+      if [[ -e "$mods/Kerosene.so.disabled" ]] || grep -qs '^"\?Kerosene"\? *= *false' "$state_file"; then
+        on=false
       fi
+      if [[ ! -e "$state_file" ]]; then
+        printf '[enabled]\nkerosene = %s\ncheat-menu = true\nvillain-wear = false\n' "$on" > "$state_file"
+      elif ! grep -q '^"\?kerosene"\? *=' "$state_file"; then
+        # The loader treats a mod with no entry as off.
+        sed -i "/^\[enabled\]/a kerosene = $on" "$state_file"
+      fi
+      # PengVIn no longer builds these, and two Kerosenes must not load.
+      rm -f "$mods/Kerosene.so" "$mods/Kerosene.so.disabled"
     }
 
     setup() {
