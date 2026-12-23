@@ -1,17 +1,17 @@
-# Everything the coding agents (Kilo, omp) are told, in one place.
+# Everything the coding agents (Kilo, OpenCode, omp) are told, in one place.
 #
 # - agent-instructions/rules.md: the shared rules, with @MODEL_MACHINE@ standing
 #   for the host the local model servers run on.
 # - local.agents.machineNotes: per-host facts, set in each host's aspect.
 # - secrets/personality.md: the private persona. The repo is public, so it holds
-#   only SOPS ciphertext; sops-nix decrypts it at activation and each tool links
+#   only SOPS ciphertext; sops-nix decrypts it at activation and all three tools link
 #   the decrypted file as PERSONALITY.md. Adding a host that includes this
 #   aspect means adding its age key to the secrets/personality.md rule in
 #   .sops.yaml, then `sops updatekeys` on it.
 #
-# Kilo reads ~/.config/kilo/AGENTS.md and lists PERSONALITY.md under
-# `instructions` (den/aspects/kilo.nix, which builds kilo.json). omp renders
-# ~/.omp/agent/APPEND_SYSTEM.md after its built-in prompt. Both get the same
+# OpenCode reads ~/.config/opencode/AGENTS.md instead of falling back to Claude.
+# OpenCode and Kilo list PERSONALITY.md under `instructions`. omp renders
+# ~/.omp/agent/APPEND_SYSTEM.md after its built-in prompt. All three get the same
 # machine notes and rules. The tools' providers and models stay in their own
 # aspects, which include this one.
 {
@@ -62,6 +62,9 @@
         };
 
         config = {
+          xdg.configFile."opencode/AGENTS.md".text = instructions;
+          xdg.configFile."opencode/PERSONALITY.md".source = personality;
+
           xdg.configFile."kilo/AGENTS.md".text = instructions;
           xdg.configFile."kilo/PERSONALITY.md".source = personality;
 

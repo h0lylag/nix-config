@@ -34,6 +34,7 @@
     ./aspects/kilo.nix
     ./aspects/agent-instructions.nix
     ./aspects/omp.nix
+    ./aspects/opencode.nix
     ./aspects/packages.nix
     ./aspects/tailscale.nix
     ./aspects/sops-age-key.nix

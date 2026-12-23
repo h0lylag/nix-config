@@ -24,6 +24,7 @@ in
       den.aspects.llm
       den.aspects.omp
       den.aspects.kilo
+      den.aspects.opencode
       den.aspects.distributed-build-client
     ];
 

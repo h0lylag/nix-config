@@ -9,6 +9,7 @@ let
       id = "qwen3.8-flash-next-iq3_s";
       name = "Qwen3.8 Flash Next IQ3_S (Strata)";
       output = 49152;
+      defaultEffort = "medium";
       # Without requiresEffort = false OMP clamps off to the lowest effort.
       omp = {
         thinking = {
@@ -107,6 +108,36 @@ in
         // (m.omp or { })
       )
     ];
+  }) models;
+
+  # The agents' default pick, as OpenCode's `model` string.
+  default = "strata/${models.strata.id}";
+
+  opencode = builtins.mapAttrs (key: m: {
+    name = m.provider;
+    package = "aisdk:@ai-sdk/openai-compatible";
+    settings = {
+      baseURL = m.url;
+      apiKey = if key == "maya" then "local" else "none";
+    }
+    // (if key == "coagulation" then { timeout = false; } else { });
+    models.${m.id} = {
+      inherit (m) name;
+      limit = limit m;
+      compatibility.reasoningField = "reasoning_content";
+      capabilities = {
+        inherit input;
+        output = [ "text" ];
+        tools = true;
+        reasoning.supported = true;
+      };
+      # The AI SDK sends variant bodies to the wire unchanged.
+      variants = builtins.map (effort: {
+        id = effort;
+        body.reasoning_effort = m.efforts.${effort};
+      }) (builtins.attrNames m.efforts);
+    }
+    // (if m ? defaultEffort then { body.reasoning_effort = m.defaultEffort; } else { });
   }) models;
 
   kilo = builtins.mapAttrs (key: m: {
