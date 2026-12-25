@@ -24,6 +24,7 @@
 
 let
   radv = callPackage ../build/pengvin-mesa.nix { inherit pengvin; };
+  ray-regeneration = callPackage ../build/pengvin-rr.nix { inherit pengvin; };
 in
 
 writeShellApplication {
@@ -36,7 +37,12 @@ writeShellApplication {
   ];
 
   passthru = {
-    inherit pengvin kerosene radv;
+    inherit
+      pengvin
+      kerosene
+      radv
+      ray-regeneration
+      ;
     inherit description;
   };
 
@@ -125,12 +131,18 @@ writeShellApplication {
       rm -f "$mods/Kerosene.so" "$mods/Kerosene.so.disabled"
     }
 
+    # Put a component `pengvin setup` would build at deps/$1. A real directory is
+    # PengVIn's own build and stays.
+    link_dep() {
+      local dep="$data/PengVIn/deps/$1"
+      if [[ ! -e "$dep" || -L "$dep" ]]; then ln -sfn "$2" "$dep"; fi
+    }
+
     setup() {
       mkdir -p "$data/PengVIn/deps" "$conf" "$cache" "$state" "$logs"
-      # The patched RADV the engine expects from `pengvin setup`.
-      if [[ ! -e "$data/PengVIn/deps/mesa-inst" || -L "$data/PengVIn/deps/mesa-inst" ]]; then
-        ln -sfn ${radv} "$data/PengVIn/deps/mesa-inst"
-      fi
+      link_dep mesa-inst ${radv}
+      # Used only when display.ray_regeneration is on.
+      link_dep rr ${ray-regeneration}
       link_shared
     }
 
