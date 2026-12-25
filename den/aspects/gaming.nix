@@ -94,6 +94,7 @@ in
         pkgs.local.repackinator
         pkgs.local.astraxo-gta6-save-editor
         pkgs.local.save-garage
+        pkgs.local.ps5upload
       ];
     };
 }
