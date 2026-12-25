@@ -8,10 +8,11 @@ Usage: ./scripts/llm.sh TARGET [-t EFFORT] [-p|--personality] [PROMPT ...]
 Flags may appear in any order; use -- to make the rest literal prompt text.
   relic              Strata Qwen3.8    off, low, medium, xhigh
   relic-glimmer      Citri Glimmer 1.5 low, medium, high, xhigh
+  relic-glimmer-abl  Citri Glimmer 1.5 refusal-ablated weights, same efforts
   coag|coagulation   CPU Qwen3.6       off, on
   relic-maya         Maya GLM-5.3      low, high, max
-Defaults: relic medium, coag/coagulation off, relic-glimmer and relic-maya
-server default.
+Defaults: relic medium, coag/coagulation off, relic-glimmer, relic-glimmer-abl
+and relic-maya server default.
 -p|--personality sends PERSONALITY.md as a system message (off by default).
 Pipe text for a one-shot request, or
 start with no prompt for interactive chat. /clear resets, /quit exits.
@@ -28,7 +29,7 @@ while (( $# )); do
     -p|--personality) personality=yes; shift ;;
     -t|--thinking) thinking=${2-}; shift 2 ;;
     --) shift; prompt+=("$@"); set -- ;;
-    relic|relic-glimmer|relic-maya|coag|coagulation)
+    relic|relic-glimmer|relic-glimmer-abl|relic-maya|coag|coagulation)
       if (( ${#prompt[@]} )); then prompt+=("$1"); shift
       elif [[ -z $target ]]; then target=$1; shift
       else usage >&2; exit 2; fi ;;
@@ -41,6 +42,7 @@ done
 case $target in
   relic) host=relic.tail97ca.ts.net:8081; model=qwen3.8-flash-next-iq3_s ;;
   relic-glimmer) host=relic.tail97ca.ts.net:8081; model=glimmer-int4-citri ;;
+  relic-glimmer-abl) host=relic.tail97ca.ts.net:8081; model=glimmer-int4-abliterated-citri ;;
   relic-maya) host=relic.tail97ca.ts.net:8099; model=glm-5.3-flash ;;
   coag|coagulation) host=coagulation.tail97ca.ts.net:8090; model=qwen3.6-35b ;;
   *) usage >&2; exit 2 ;;
@@ -49,15 +51,16 @@ esac
 case $target in
   relic) options='{"reasoning_effort":"medium"}' ;;
   coag|coagulation) options='{"reasoning_effort":"none"}' ;;
-  relic-glimmer|relic-maya) options='{}' ;;
+  relic-glimmer|relic-glimmer-abl|relic-maya) options='{}' ;;
 esac
 case $target:$thinking in
   :off|relic:off|coag:off|coagulation:off) options='{"reasoning_effort":"none"}' ;;
   coag:on|coagulation:on) options='{"chat_template_kwargs":{"enable_thinking":true}}' ;;
   relic-glimmer:low|relic-glimmer:medium|relic-glimmer:high|relic-glimmer:xhigh|\
+  relic-glimmer-abl:low|relic-glimmer-abl:medium|relic-glimmer-abl:high|relic-glimmer-abl:xhigh|\
   relic:low|relic:medium|relic:xhigh|relic-maya:low|relic-maya:high|relic-maya:max)
     options=$(jq -n --arg effort "$thinking" '{reasoning_effort:$effort}') ;;
-  relic:|relic-glimmer:|relic-maya:|coag:|coagulation:) ;;
+  relic:|relic-glimmer:|relic-glimmer-abl:|relic-maya:|coag:|coagulation:) ;;
   *) usage >&2; exit 2 ;;
 esac
 

@@ -117,6 +117,43 @@ let
     "262144"
   ];
 
+  # The same INT4 weights with the refusal subspace projected out of them
+  # (mrfakename's rank-2 abliteration, measured separately for chat and think
+  # mode: 0/100 think-mode refusals, first-token KL 0.13). Tensors, layout and
+  # quantization match Meta's preset, so Citri's kernels, VRAM and context are
+  # unchanged; the drafter and projector are Meta's, unedited, and the repo
+  # ships copies. The hashes are that repository's git-LFS OIDs, and the
+  # revision is its HEAD commit, so a re-upload upstream cannot break a
+  # pinned fetch. With a local -m file the launcher resolves no HF preset,
+  # so --draft and --mmproj must be files too. llama-swap still loads one
+  # model at a time: this entry exists to A/B against the stock one, and
+  # either can answer.
+  citriAbliteratedId = "glimmer-int4-abliterated-citri";
+  abliteratedRepo = "https://huggingface.co/mrfakename/Muse-Glimmer-1.5-30B-abliterated-GGUF/resolve/765cb7ae2727d12af19b7b1ab97ff3bab1cf8e64";
+  citriAbliteratedArgs = [
+    "--engine"
+    "MuseGlimmer15/RX7900XTX"
+    "-m"
+    (pkgs.fetchurl {
+      url = "${abliteratedRepo}/Muse-Glimmer-1.5-30B-abliterated-INT4-Q4_K.gguf";
+      hash = "sha256-L+46NsNtY2UmJgHqeGxDPtA+Pl8qPDhY5fEnbaYdhaM=";
+    })
+    "--draft"
+    (pkgs.fetchurl {
+      url = "${abliteratedRepo}/dflash-Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf";
+      hash = "sha256-9gq23uEIfYMM6hYei5qgGQ/k4d2FenjKqJKqJmT0YdI=";
+    })
+    "--mmproj"
+    (pkgs.fetchurl {
+      url = "${abliteratedRepo}/mmproj-Muse-Glimmer-1.5-30B-INT4.gguf";
+      hash = "sha256-e3zK8NBXMtQsbEGt0WYWCGz/30JsfFW5Rg24JCnaKCc=";
+    })
+    "--model-id"
+    citriAbliteratedId
+    "--context-size"
+    "262144"
+  ];
+
   # `strata launch` starts the server in the background and returns, but
   # llama-swap manages a foreground process. This stays up as long as the server
   # answers and stops it on SIGTERM.
@@ -191,6 +228,12 @@ let
             # STRATA_ALLOWED_HOSTS below.
             "CITRI_ALLOWED_HOSTS=${tailnetName}"
           ];
+          checkEndpoint = "/health";
+        };
+        ${citriAbliteratedId} = {
+          # No HF_HOME: the weights, drafter and projector come from the store.
+          cmd = "${lib.getExe pkgs.local.citri} ${lib.escapeShellArgs citriAbliteratedArgs} --listen 127.0.0.1:\${PORT}";
+          env = [ "CITRI_ALLOWED_HOSTS=${tailnetName}" ];
           checkEndpoint = "/health";
         };
       };

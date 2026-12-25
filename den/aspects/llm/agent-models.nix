@@ -74,6 +74,14 @@ let
       output = 65536;
     }
     // glimmerEffort;
+    citri_abliterated = {
+      url = "http://${llmHost}:8081/v1";
+      provider = "Citri Abliterated";
+      id = "glimmer-int4-abliterated-citri";
+      name = "Muse Glimmer 1.5 30B INT4 Abliterated (Citri)";
+      output = 65536;
+    }
+    // glimmerEffort;
     maya = {
       url = "http://${llmHost}:8099/v1";
       provider = "Maya";
