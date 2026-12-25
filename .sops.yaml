@@ -202,3 +202,12 @@ creation_rules:
         - *host_colossus
         - *host_relic
         - *host_backwash
+
+  # Second assistant persona (Kyle).
+  - path_regex: ^secrets/personality2\.md$
+    key_groups:
+      - age:
+        - *admin
+        - *host_colossus
+        - *host_relic
+        - *host_backwash
