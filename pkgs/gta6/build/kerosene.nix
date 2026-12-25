@@ -25,18 +25,18 @@ let
 in
 rustPlatform.buildRustPackage (finalAttrs: {
   pname = "pengvin-kerosene";
-  version = "0.14.5-alpha-pengvin.1";
+  version = "0.14.5-alpha-pengvin.3";
 
   src = fetchFromGitea {
     domain = "git.gtahub.st";
     owner = "pengvin-community";
     repo = "pengvin-community-mods";
-    rev = "d0232742923511871e69d9efbb8037032eaea440";
-    hash = "sha256-C3McgFWLzQ4kVcCm1XCHB5PVdY/7F9FYOJ0ahCSOLzI=";
+    rev = "839a5e7fec15491e06da1dc12443730a799fbd3f";
+    hash = "sha256-rzNrqE6U/D0Io0beOziOXp1vdc1qcjnfmqx/mp09d9w=";
   };
   # The crate has its own lock file and reaches the SDK at ../sdk.
   sourceRoot = "${finalAttrs.src.name}/kerosene";
-  cargoHash = "sha256-Bjtxgs7WsDclTD8EHzPaAZfek4XLQ28DWzMOPEAG2Qg=";
+  cargoHash = "sha256-GVyiwEOTngL7UjXFKMk93yjaTU+xlVTsviFCsKvGBlA=";
 
   nativeBuildInputs = [ patchelf ];
 

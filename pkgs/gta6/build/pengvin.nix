@@ -39,6 +39,13 @@ rustPlatform.buildRustPackage {
     cargoHash
     ;
 
+  # As upstream's release build: without the launcher's interpreted UI.
+  buildNoDefaultFeatures = true;
+  buildFeatures = [ "pengvin/launcher" ];
+  # relic's 7950X3D. The tree's .cargo/config.toml asks for target-cpu=native,
+  # which would tune the build to whichever machine compiles it.
+  env.RUSTFLAGS = "-C target-cpu=znver4";
+
   cargoBuildFlags = [
     "-p"
     "pengvin"
