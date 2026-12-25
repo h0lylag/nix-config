@@ -107,6 +107,10 @@ stdenv.mkDerivation {
     hash = "sha256-fRgyVoymV2keZNG0kB5GX7CSdjg3HrO8ka20/x+xUqc=";
   };
 
+  # Muse Glimmer sometimes calls `glob.glob` for `glob`. Upstream returns a call
+  # to an unknown tool as text and ends the turn, so agents stop there.
+  patches = [ ./unknown-tool-calls.patch ];
+
   postPatch = ''
     # GGML_NATIVE would tune for the build machine; name relic's baseline.
     substituteInPlace Rakefile --replace-fail "'-DGGML_NATIVE=ON'" \

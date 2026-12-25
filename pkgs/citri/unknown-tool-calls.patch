@@ -1,0 +1,34 @@
+diff -ru a/lib/citri/engine/museglimmer15/rx7900xtx/muse_chat.rb b/lib/citri/engine/museglimmer15/rx7900xtx/muse_chat.rb
+--- a/lib/citri/engine/museglimmer15/rx7900xtx/muse_chat.rb	2026-12-23 19:34:08.377429739 -0800
++++ b/lib/citri/engine/museglimmer15/rx7900xtx/muse_chat.rb	2026-12-23 19:34:19.852571314 -0800
+@@ -96,12 +96,13 @@
+     end
+ 
+     # A function call from the body of a message to a tool recipient, or nil
+-    # when it does not parse or names no known function.
++    # when it does not parse. A call to an unknown function is passed on, so
++    # that the client can answer it with an error and the model can try again.
+     def parse_call(text)
+       match = %r{\A\s*<atem:function_calls>\s*<atem:invoke name="([^"]*)">\s*(.*?)\s*</atem:invoke>\s*</atem:function_calls>\s*\z}m.match(text)
+       return unless match
+       name = unescape(match[1])
+-      return unless (properties = @schemas[name])
++      properties = @schemas.fetch(name, {})
+       args = {}
+       rest = match[2]
+       until rest.empty?
+diff -ru a/test/muse_chat_test.rb b/test/muse_chat_test.rb
+--- a/test/muse_chat_test.rb	2026-12-23 19:34:08.378805752 -0800
++++ b/test/muse_chat_test.rb	2026-12-23 19:34:19.852730405 -0800
+@@ -50,7 +50,10 @@
+                            %(<atem:parameter name="days">3</atem:parameter>\n</atem:invoke>\n</atem:function_calls>))
+     assert_equal 'get_weather', call.dig(:function, :name)
+     assert_equal({'city'=>'New & York', 'days'=>3}, JSON.parse(call.dig(:function, :arguments)))
+-    assert_nil chat.parse_call(%(<atem:function_calls>\n<atem:invoke name="other">\n</atem:invoke>\n</atem:function_calls>))
++    unknown = chat.parse_call(%(<atem:function_calls>\n<atem:invoke name="get_weather.get_weather">\n<atem:parameter name="days">3</atem:parameter>\n) +
++                              %(</atem:invoke>\n</atem:function_calls>))
++    assert_equal 'get_weather.get_weather', unknown.dig(:function, :name)
++    assert_equal({'days'=>'3'}, JSON.parse(unknown.dig(:function, :arguments)))
+     assert_nil chat.parse_call('not a call')
+   end
+ 

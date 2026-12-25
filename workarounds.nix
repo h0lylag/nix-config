@@ -17,6 +17,7 @@ let
     pkgs.lib.strings.hasInfix "wrapPythonPrograms"
       (((pkgs.nanopb.passthru or { }).generator or { }).drvAttrs or { }).installPhase or "";
   strataVersion = inputs.self.legacyPackages.x86_64-linux.strata.version;
+  citriVersion = inputs.self.legacyPackages.x86_64-linux.citri.version;
   citriCoreVersion = inputs.self.legacyPackages.x86_64-linux.citri.core.version;
 in
 {
@@ -201,6 +202,16 @@ in
       why = "Citri answers only requests for localhost while it listens there, and llama-swap passes on the name the client used, so every request from the tailnet would get a 400. The patch adds CITRI_ALLOWED_HOSTS.";
       removeWhen = "Citri can be told which host names to accept, or llama-swap can rewrite the Host header. The probe only sees that Citri's core moved past 0.1.5, so verify in its lib/citri/server.rb.";
       ready = citriCoreVersion != "0.1.5";
+    };
+
+    citri-unknown-tool-calls = {
+      files = [
+        "pkgs/citri/package.nix"
+        "pkgs/citri/unknown-tool-calls.patch"
+      ];
+      why = "Muse Glimmer sometimes calls a tool by a name it was not given, such as `glob.glob` for `glob`. Citri returns that call as text and ends the turn, so omp and OpenCode take the task as finished. The patch passes the call on, so the agent answers with an error and the model can try again.";
+      removeWhen = "Citri passes on calls to unknown tools. The probe only sees that the package moved past the 2026-12-23 revision, so verify in parse_call in its rx7900xtx/muse_chat.rb.";
+      ready = citriVersion != "0.3.3-unstable-2026-12-23";
     };
   };
 }
