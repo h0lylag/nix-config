@@ -1,0 +1,28 @@
+diff --git a/crates/equicord-loader/src/plugin_api/profile_sections.rs b/crates/equicord-loader/src/plugin_api/profile_sections.rs
+index a3bdb65d..cdc21287 100644
+--- a/crates/equicord-loader/src/plugin_api/profile_sections.rs
++++ b/crates/equicord-loader/src/plugin_api/profile_sections.rs
+@@ -585,8 +585,10 @@ extern "C-unwind" fn roles_detour(
+     member: usize,
+     window: usize,
+     cx: usize,
++    gap: f32,
+ ) -> RoleSection {
+-    // SAFETY: the checked role builder returns its 32-byte element indirectly on all three ABIs.
++    // SAFETY: the checked role builder returns its 32-byte element indirectly on all three ABIs. Its one float is
++    // the space between roles, which System V passes in `xmm0` wherever it stands among the arguments.
+     let original: extern "C-unwind" fn(
+         usize,
+         usize,
+@@ -600,9 +602,10 @@ extern "C-unwind" fn roles_detour(
+         usize,
+         usize,
+         usize,
++        f32,
+     ) -> RoleSection = unsafe { core::mem::transmute(ROLES_TRAMP.load(Ordering::Acquire)) };
+     let mut section = original(
+-        card, props, key, len, roles, shown, widths, hidden, expanded, member, window, cx,
++        card, props, key, len, roles, shown, widths, hidden, expanded, member, window, cx, gap,
+     );
+     let user = SCOPE_USER.load(Ordering::Relaxed);
+     if section.0[0] == 0 || !crate::plugin_api::extensions::is_snowflake(user) || !gpui::is_ready() {

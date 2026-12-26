@@ -19,6 +19,8 @@ let
   strataVersion = inputs.self.legacyPackages.x86_64-linux.strata.version;
   citriVersion = inputs.self.legacyPackages.x86_64-linux.citri.version;
   citriCoreVersion = inputs.self.legacyPackages.x86_64-linux.citri.core.version;
+  equicordPhoenixRev = inputs.nixcord.packages.x86_64-linux.equicord-phoenix.src.rev;
+  phoenixVersion = inputs.nixcord.packages.x86_64-linux.discord-phoenix.version;
 in
 {
   flake.workarounds = {
@@ -215,6 +217,47 @@ in
       why = "Citri searches the whole chat once per special token, which took 325 ms at 189K tokens on relic and 182 ms with the patch, on every turn. The patch is upstream's open pull request #9.";
       removeWhen = "a Citri release includes #9 or its own fix. The probe only sees that the package moved past 0.3.7, so verify in its rx7900xtx/chat.rb.";
       ready = citriVersion != "0.3.7";
+    };
+
+    equicord-phoenix-settings-button = {
+      files = [
+        "den/aspects/nixcord.nix"
+        "den/aspects/nixcord-settings-button.patch"
+      ];
+      why = "Phoenix 2.0.102219 passes five arguments to the function that builds the account panel's settings button, but Equicord's hook forwards four, so Phoenix reads a stale register and segfaults once the panel draws.";
+      removeWhen = "Equicord forwards all five. The probe only sees that nixcord's Equicord-2 moved past 49b9d616, so verify settings_detour in its crates/equicord-loader/src/plugin_api/user_area.rs.";
+      ready = equicordPhoenixRev != "49b9d616d3b7629313bcf70dcaa2d998e3be6c2c";
+    };
+
+    equicord-phoenix-spawn-hook = {
+      files = [
+        "den/aspects/nixcord.nix"
+        "den/aspects/nixcord-spawn-hook.patch"
+      ];
+      why = "Equicord hooks a destructor instead of Phoenix 2.0.102219's spawn, which is called through a pointer. Its hook then bumps a reference count in freed memory, and malloc aborts at random (Equicord-2 issue 177). Backports 39d3926 from its dev branch.";
+      removeWhen = "nixcord's Equicord-2 includes 39d3926 (flagged when it moves past 49b9d616; the patch stops applying once it does).";
+      ready = equicordPhoenixRev != "49b9d616d3b7629313bcf70dcaa2d998e3be6c2c";
+    };
+
+    equicord-phoenix-request-guard = {
+      files = [
+        "den/aspects/nixcord.nix"
+        "den/aspects/nixcord-request-guard.patch"
+      ];
+      why = "Equicord cannot hook API requests in Phoenix 2.0.102219, which inlines the function it looks for, so Questify's quest blocking does nothing. The patch lets plugins cancel requests from the one future every request still polls.";
+      removeWhen = "Equicord hooks requests in the shipped Phoenix again: its log no longer says `send_bytes not unique`. Also flagged when Phoenix moves past 2.0.102219, because the patch writes that build's error layout; check it before keeping the patch.";
+      ready =
+        equicordPhoenixRev != "49b9d616d3b7629313bcf70dcaa2d998e3be6c2c" || phoenixVersion != "2.0.102219";
+    };
+
+    equicord-phoenix-role-gap = {
+      files = [
+        "den/aspects/nixcord.nix"
+        "den/aspects/nixcord-role-gap.patch"
+      ];
+      why = "Equicord's hook on the profile's role list drops the function's float argument, the 4 px gap between roles, so the roles touch.";
+      removeWhen = "nixcord's Equicord-2 moves past 49b9d616; its dev branch replaced this hook, and the patch stops applying once that lands.";
+      ready = equicordPhoenixRev != "49b9d616d3b7629313bcf70dcaa2d998e3be6c2c";
     };
   };
 }

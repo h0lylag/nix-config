@@ -1,0 +1,27 @@
+--- a/crates/equicord-loader/src/plugin_api/user_area.rs
++++ b/crates/equicord-loader/src/plugin_api/user_area.rs
+@@ -1829,12 +1829,12 @@
+     original(parent, child)
+ }
+ 
+-extern "C-unwind" fn settings_detour(a: usize, b: usize, c: usize, d: usize) -> usize {
++extern "C-unwind" fn settings_detour(a: usize, b: usize, c: usize, d: usize, e: usize) -> usize {
+     // SAFETY: set before the entry is patched.
+-    let original: extern "C-unwind" fn(usize, usize, usize, usize) -> usize =
++    let original: extern "C-unwind" fn(usize, usize, usize, usize, usize) -> usize =
+         unsafe { core::mem::transmute(SETTINGS_TRAMP.load(Ordering::Acquire)) };
+     BARE_BUTTON.set(tooltips_removed());
+-    let button = original(a, b, c, d);
++    let button = original(a, b, c, d, e);
+     BARE_BUTTON.set(false);
+     button
+ }
+@@ -1860,7 +1860,7 @@
+ fn install_tooltips(image: &Image, inline: Inline) -> Result<(), String> {
+     use crate::utils::arguments::forwards;
+     let (settings, tooltip) = locate_tooltips(image, inline)?;
+-    forwards(image, settings, 4).map_err(|refusal| refusal.describe("the settings button"))?;
++    forwards(image, settings, 5).map_err(|refusal| refusal.describe("the settings button"))?;
+     forwards(image, tooltip, 5).map_err(|refusal| refusal.describe("the tooltip setter"))?;
+     let hooks = [
+         (settings, settings_detour as *const () as usize, &SETTINGS_TRAMP),

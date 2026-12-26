@@ -1,0 +1,212 @@
+diff --git a/crates/equicord-loader/src/lib.rs b/crates/equicord-loader/src/lib.rs
+index 31569ffd..030dcb4b 100644
+--- a/crates/equicord-loader/src/lib.rs
++++ b/crates/equicord-loader/src/lib.rs
+@@ -291,6 +291,12 @@ fn on_attach() {
+         || "messages: host image not found".to_owned(),
+         patches::messages::install,
+     ));
++    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
++    if let Some(image) = host.as_ref()
++        && !patches::messages::sees_requests()
++    {
++        status.push(patches::request_guard::install(image));
++    }
+     status.push(host.as_ref().map_or_else(
+         || "notrack: host image not found".to_owned(),
+         plugins::notrack::events::install,
+diff --git a/crates/equicord-loader/src/patches/messages.rs b/crates/equicord-loader/src/patches/messages.rs
+index 5d84581d..952b9b7c 100644
+--- a/crates/equicord-loader/src/patches/messages.rs
++++ b/crates/equicord-loader/src/patches/messages.rs
+@@ -531,7 +531,7 @@ const DELETE_METHOD: u8 = 4;
+ const PATCH: u8 = 8;
+ const JSON_TYPE: &str = "application/json";
+ 
+-fn method_name(code: u8) -> Option<&'static str> {
++pub(super) fn method_name(code: u8) -> Option<&'static str> {
+     match code {
+         GET_METHOD => Some("GET"),
+         POST_METHOD => Some("POST"),
+@@ -1150,6 +1150,11 @@ pub(crate) fn locate_local_delete(image: &Image) -> Result<usize, String> {
+     }
+ }
+ 
++#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
++pub fn sees_requests() -> bool {
++    SEND_BYTES.load(Ordering::Acquire) != 0
++}
++
+ pub fn install(image: &Image) -> String {
+     let (poll_at, create_at, channel) = match locate(image) {
+         Ok(found) => found,
+diff --git a/crates/equicord-loader/src/patches/mod.rs b/crates/equicord-loader/src/patches/mod.rs
+index 6157df11..a9072486 100644
+--- a/crates/equicord-loader/src/patches/mod.rs
++++ b/crates/equicord-loader/src/patches/mod.rs
+@@ -49,6 +49,8 @@ pub mod open_channel;
+ pub mod plain_folder_icon;
+ pub mod relaunch;
+ pub mod repatch;
++#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
++pub mod request_guard;
+ pub mod streaming_codec_disabler;
+ #[cfg(windows)]
+ pub mod text_gamma;
+diff --git a/crates/equicord-loader/src/patches/request_guard.rs b/crates/equicord-loader/src/patches/request_guard.rs
+new file mode 100644
+index 00000000..f9696416
+--- /dev/null
++++ b/crates/equicord-loader/src/patches/request_guard.rs
+@@ -0,0 +1,151 @@
++// Lets plugins cancel Phoenix's API requests on builds where `messages.rs` cannot hook send_bytes, because the
++// compiler inlined it into most routes. Every request still polls one core future, which holds its method and
++// route until the first poll. Plugins only cancel here: rewriting needs the request layout `messages.rs` checks.
++
++use std::ops::ControlFlow;
++use std::panic::{AssertUnwindSafe, catch_unwind};
++use std::sync::atomic::{AtomicUsize, Ordering};
++
++use serde_json::json;
++
++use super::messages::method_name;
++use crate::api::gateway::{self, Verdict};
++use crate::log;
++use crate::utils::arguments;
++use crate::utils::flow::{self, Holder, Value};
++use crate::utils::hook::Hook;
++use crate::utils::image::Image;
++use crate::utils::ops::Op;
++
++type Poll = extern "C-unwind" fn(*mut [u64; 5], *const u8, usize) -> *mut [u64; 5];
++
++const EVENT: &str = "equicord:rest-before";
++const ANCHOR: &[u8] = b"captcha: retry answered";
++const REASON: &str = "Cancelled by a plugin";
++const MOST_ROUTE: usize = 4096;
++const FIRST_POLL_BYTES: usize = 0x100;
++
++const METHOD: usize = 0;
++const ROUTE: usize = 0x20;
++const FUTURE_SIZE: usize = 0x2010;
++const STATE: usize = FUTURE_SIZE - 8;
++const UNPOLLED: u8 = 0;
++// What the first poll moves out of the future: the method, the client, the route, the options and the body.
++const CAPTURES: [(i64, u8); 6] = [(0, 16), (0x10, 8), (0x18, 8), (0x20, 16), (0x30, 8), (0x38, 8)];
++
++static POLL: AtomicUsize = AtomicUsize::new(0);
++
++extern "C-unwind" fn poll(out: *mut [u64; 5], future: *const u8, cx: usize) -> *mut [u64; 5] {
++    // SAFETY: Phoenix polls a live future whose layout `locate` checked.
++    if catch_unwind(AssertUnwindSafe(|| unsafe { cancelled(future) })).unwrap_or(false) {
++        // SAFETY: `out` has room for Ready(Err), which is -1 and then the error. Error tag 2 holds only a String, and
++        // capacity 0 is never freed. The future stays unpolled, so its drop frees the method it still owns.
++        unsafe { out.write([u64::MAX, 2, 0, REASON.as_ptr() as u64, REASON.len() as u64]) };
++        return out;
++    }
++    // SAFETY: set before the entry is patched.
++    let original: Poll = unsafe { std::mem::transmute(POLL.load(Ordering::Acquire)) };
++    original(out, future, cx)
++}
++
++// SAFETY: `future` must be a live core request future.
++unsafe fn cancelled(future: *const u8) -> bool {
++    if *future.add(STATE) != UNPOLLED || !gateway::has_before(EVENT) {
++        return false;
++    }
++    let Some(method) = method_name(*future.add(METHOD)) else {
++        return false;
++    };
++    let [route, len] = future.add(ROUTE).cast::<[usize; 2]>().read();
++    if route == 0 || len == 0 || len > MOST_ROUTE {
++        return false;
++    }
++    let Ok(route) = std::str::from_utf8(std::slice::from_raw_parts(route as *const u8, len)) else {
++        return false;
++    };
++    let request = json!({ "method": method, "url": route, "body": null });
++    let cancel = matches!(gateway::local(EVENT, request.to_string()), Some(Verdict::Drop));
++    if cancel {
++        log(&format!("rest: a plugin cancelled {method} {route}"));
++    }
++    cancel
++}
++
++fn locate(image: &Image) -> Result<usize, String> {
++    let mut polls: Vec<usize> = image
++        .find(ANCHOR)
++        .into_iter()
++        .flat_map(|at| image.lea_refs(at))
++        .filter_map(|site| image.function_start(site))
++        .collect();
++    polls.sort_unstable();
++    polls.dedup();
++    let [poll] = polls[..] else {
++        return Err(format!("core poll not unique ({} matches)", polls.len()));
++    };
++    let slots = image.pointer_refs(poll);
++    let [slot] = slots[..] else {
++        return Err(format!("core future vtable not unique ({} matches)", slots.len()));
++    };
++    let shape = [slot - 0x10, slot - 8].map(|at| image.read_uint(at, 8));
++    if shape != [Some(FUTURE_SIZE), Some(8)] {
++        return Err(format!("core future has another size or alignment ({shape:x?})"));
++    }
++
++    let (start, end) = image.function_bounds(poll).ok_or("core poll has no unwind info")?;
++    let mut state_read = false;
++    let mut missing = CAPTURES.to_vec();
++    flow::walk_with_output::<()>(image, start, end.min(start + FIRST_POLL_BYTES), |insn, state| {
++        if let Op::Load { mem, size, .. } = insn.op
++            && let Value::Loaded {
++                from: Holder::Argument(0),
++                offset,
++                size,
++            } = state.load(mem, 0, size)
++        {
++            state_read |= (offset, size) == (STATE as i64, 1);
++            missing.retain(|&capture| capture != (offset, size));
++        }
++        ControlFlow::Continue(())
++    });
++    if !state_read || !missing.is_empty() {
++        return Err(format!(
++            "core future has another layout (state read: {state_read}, not read: {missing:x?})"
++        ));
++    }
++    arguments::forwards(image, poll, 3).map_err(|refusal| refusal.describe("the core poll"))?;
++    Ok(poll)
++}
++
++pub fn install(image: &Image) -> String {
++    let at = match locate(image) {
++        Ok(at) => at,
++        Err(err) => return format!("request guard: {err}"),
++    };
++    // SAFETY: the target starts a function with the detour's ABI, and this runs before Phoenix has a thread.
++    match unsafe { Hook::install(at, poll as *const () as usize, &POLL) } {
++        Ok(hook) => {
++            std::mem::forget(hook);
++            format!(
++                "request guard: hooked at {:#x}, plugins can cancel requests",
++                at - image.base
++            )
++        }
++        Err(err) => format!("request guard: {err}"),
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use crate::utils::image::testing::load;
++    use crate::utils::pins::Pins;
++
++    #[test]
++    fn locates_the_core_request_poll() {
++        let Some((_memory, image)) = load("EQUICORD_TEST_ELF") else {
++            return;
++        };
++        let poll = super::locate(&image).unwrap();
++        Pins::open(&image, "request_guard").address("poll", poll);
++    }
++}

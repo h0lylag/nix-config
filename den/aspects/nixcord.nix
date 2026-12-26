@@ -1,20 +1,62 @@
 { inputs, ... }:
 {
-  den.aspects.nixcord.nixos = {
+  den.aspects.nixcord.nixos = { options, ... }: {
     imports = [ inputs.nixcord.nixosModules.nixcord ];
     programs.nixcord = {
       enable = true;
       user = "chris";
 
       discord = {
-        branches = [ "stable" ];
-        vencord.enable = true;
-        openASAR.enable = true;
-        krisp.enable = true;
+        electron = {
+          enable = true;
+          branches = [ "stable" ];
+          clientMod = "vencord";
+          openASAR.enable = true;
+          krisp.enable = true;
+        };
 
         phoenix = {
           enable = true;
-          sunbird.enable = true;
+          clientMod = "equicord";
+          # Each of these is explained in workarounds.nix.
+          equicord.package =
+            options.programs.nixcord.discord.phoenix.equicord.package.default.overrideAttrs
+              (old: {
+                patches = (old.patches or [ ]) ++ [
+                  ./nixcord-settings-button.patch
+                  ./nixcord-spawn-hook.patch
+                  ./nixcord-request-guard.patch
+                  ./nixcord-role-gap.patch
+                ];
+              });
+        };
+      };
+
+      config.plugins.equicordPhoenix = {
+        questify = {
+          enable = true;
+          disableAccountPanelPromo = true;
+          disableSponsoredBanner = true;
+          disableAccountPanelQuestProgress = true;
+          disableQuestsEverything = true;
+        };
+
+        # Declutter removes much more than promotions by default.
+        declutter = {
+          enable = true;
+          removeQuestsAboveDms = true;
+          removeShopAboveDms = true;
+          removeGiftButton = true;
+          alwaysShowUsername = false;
+          removeAudioMenus = false;
+          removeBillingSettings = false;
+          removeClanTag = false;
+          removeDisplayNameStyles = false;
+          removeNameplate = false;
+          removeProfileEffect = false;
+          removeProfileFrame = false;
+          removeServerBoostInfo = false;
+          removeUnavailableEmojiPicker = false;
         };
       };
 
