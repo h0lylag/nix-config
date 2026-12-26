@@ -91,10 +91,9 @@ let
     };
   });
 in
-stdenv.mkDerivation {
+stdenv.mkDerivation (finalAttrs: {
   pname = "citri";
-  # Unreleased: main has prompt-reading work that 0.3.3 lacks.
-  version = "0.3.3-unstable-2026-12-23";
+  version = "0.3.7";
 
   # The Muse Glimmer 1.5 engine for the RX 7900 XTX, a Ruby extension over
   # Vulkan compute shaders. llama.cpp, a submodule, supplies the tokenizer and
@@ -102,14 +101,18 @@ stdenv.mkDerivation {
   src = fetchFromGitHub {
     owner = "kazuho";
     repo = "citri-museglimmer15-rx7900xtx";
-    rev = "efd718a113c9c0dc409036ee09256fd9a0334a66";
+    tag = "v${finalAttrs.version}";
     fetchSubmodules = true;
-    hash = "sha256-fRgyVoymV2keZNG0kB5GX7CSdjg3HrO8ka20/x+xUqc=";
+    hash = "sha256-6cgaXgvixv+Z3ySAfvCN/wd6y6g5xJrhWEeFjzKToFY=";
   };
 
-  # Muse Glimmer sometimes calls `glob.glob` for `glob`. Upstream returns a call
-  # to an unknown tool as text and ends the turn, so agents stop there.
-  patches = [ ./unknown-tool-calls.patch ];
+  patches = [
+    # Muse Glimmer sometimes calls `glob.glob` for `glob`. Upstream returns a call
+    # to an unknown tool as text and ends the turn, so agents stop there.
+    ./unknown-tool-calls.patch
+    # Upstream's open pull request #9: nearly halves the time to tokenize long chats.
+    ./special-token-index.patch
+  ];
 
   postPatch = ''
     # GGML_NATIVE would tune for the build machine; name relic's baseline.
@@ -182,4 +185,4 @@ stdenv.mkDerivation {
     platforms = [ "x86_64-linux" ];
     mainProgram = "citri";
   };
-}
+})

@@ -202,9 +202,19 @@ in
         "pkgs/citri/package.nix"
         "pkgs/citri/unknown-tool-calls.patch"
       ];
-      why = "Muse Glimmer sometimes calls a tool by a name it was not given, such as `glob.glob` for `glob`. Citri returns that call as text and ends the turn, so omp and OpenCode take the task as finished. The patch passes the call on, so the agent answers with an error and the model can try again.";
-      removeWhen = "Citri passes on calls to unknown tools. The probe only sees that the package moved past the 2026-12-23 revision, so verify in parse_call in its rx7900xtx/muse_chat.rb.";
-      ready = citriVersion != "0.3.3-unstable-2026-12-23";
+      why = "Muse Glimmer sometimes calls a tool by a name it was not given, such as `glob.glob` for `glob`. Citri returns that call as text and ends the turn, so omp and OpenCode take the task as finished. The patch runs `glob.glob` as `glob` and passes any other unknown call on, so the agent answers with an error and the model can try again.";
+      removeWhen = "Citri passes on calls to unknown tools; --enable-tolerant-tool-calls in 0.3.7 still returns them as text. The probe only sees that the package moved past 0.3.7, so verify in parse_call in its rx7900xtx/muse_chat.rb.";
+      ready = citriVersion != "0.3.7";
+    };
+
+    citri-special-token-index = {
+      files = [
+        "pkgs/citri/package.nix"
+        "pkgs/citri/special-token-index.patch"
+      ];
+      why = "Citri searches the whole chat once per special token, which took 325 ms at 189K tokens on relic and 182 ms with the patch, on every turn. The patch is upstream's open pull request #9.";
+      removeWhen = "a Citri release includes #9 or its own fix. The probe only sees that the package moved past 0.3.7, so verify in its rx7900xtx/chat.rb.";
+      ready = citriVersion != "0.3.7";
     };
   };
 }

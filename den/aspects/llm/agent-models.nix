@@ -4,6 +4,7 @@
 { llmHost, llmCpuHost }:
 let
   # Muse Glimmer always thinks; it has no off level.
+  glimmerDefaultEffort = "high";
   glimmerEffort = {
     efforts = {
       low = "low";
@@ -11,10 +12,13 @@ let
       high = "high";
       xhigh = "xhigh";
     };
+    defaultEffort = glimmerDefaultEffort;
+    kilo.options.reasoningEffort = glimmerDefaultEffort;
     omp = {
       thinking = {
         minLevel = "low";
         maxLevel = "xhigh";
+        defaultLevel = glimmerDefaultEffort;
         mode = "effort";
       };
       compat = {
@@ -205,6 +209,7 @@ in
       limit = limit m;
       # The AI SDK converts reasoningEffort to the wire key reasoning_effort.
       variants = builtins.mapAttrs (_: effort: { reasoningEffort = effort; }) m.efforts;
-    };
+    }
+    // (m.kilo or { });
   }) models;
 }

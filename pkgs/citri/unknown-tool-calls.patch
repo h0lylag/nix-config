@@ -1,7 +1,8 @@
-diff -ru a/lib/citri/engine/museglimmer15/rx7900xtx/muse_chat.rb b/lib/citri/engine/museglimmer15/rx7900xtx/muse_chat.rb
---- a/lib/citri/engine/museglimmer15/rx7900xtx/muse_chat.rb	2026-12-23 19:34:08.377429739 -0800
-+++ b/lib/citri/engine/museglimmer15/rx7900xtx/muse_chat.rb	2026-12-23 19:34:19.852571314 -0800
-@@ -96,12 +96,13 @@
+diff --git a/lib/citri/engine/museglimmer15/rx7900xtx/muse_chat.rb b/lib/citri/engine/museglimmer15/rx7900xtx/muse_chat.rb
+index 5e7196e..bfef6aa 100644
+--- a/lib/citri/engine/museglimmer15/rx7900xtx/muse_chat.rb
++++ b/lib/citri/engine/museglimmer15/rx7900xtx/muse_chat.rb
+@@ -96,12 +96,14 @@ class Citri::Engine::MuseGlimmer15::RX7900XTX
      end
  
      # A function call from the body of a message to a tool recipient, or nil
@@ -12,23 +13,40 @@ diff -ru a/lib/citri/engine/museglimmer15/rx7900xtx/muse_chat.rb b/lib/citri/eng
        match = %r{\A\s*<atem:function_calls>\s*<atem:invoke name="([^"]*)">\s*(.*?)\s*</atem:invoke>\s*</atem:function_calls>\s*\z}m.match(text)
        return unless match
        name = unescape(match[1])
--      return unless (properties = @schemas[name])
-+      properties = @schemas.fetch(name, {})
-       args = {}
-       rest = match[2]
-       until rest.empty?
-diff -ru a/test/muse_chat_test.rb b/test/muse_chat_test.rb
---- a/test/muse_chat_test.rb	2026-12-23 19:34:08.378805752 -0800
-+++ b/test/muse_chat_test.rb	2026-12-23 19:34:19.852730405 -0800
-@@ -50,7 +50,10 @@
+-      return unless @schemas.key?(name)
++      bare = name.split('.').last
++      name = bare if !@schemas.key?(name) && @schemas.key?(bare)
+       args, rest = arguments(name, match[2], %r{\A<atem:parameter name="([^"]*)">(.*?)</atem:parameter>\s*}m)
+       function_call(name, args) if rest.empty?
+     end
+@@ -155,7 +157,7 @@ class Citri::Engine::MuseGlimmer15::RX7900XTX
+       while (param = parameter.match(text))
+         *key, val = param.captures
+         key = unescape(key.compact.first)
+-        schema = @schemas.fetch(name)[key]
++        schema = @schemas.fetch(name, {})[key]
+         if schema.is_a?(Hash) && schema['type'] && schema['type'] != 'string'
+           begin
+             val = JSON.parse(val)
+diff --git a/test/muse_chat_test.rb b/test/muse_chat_test.rb
+index 931134c..d4e7d8f 100644
+--- a/test/muse_chat_test.rb
++++ b/test/muse_chat_test.rb
+@@ -50,7 +50,7 @@ class MuseChatTest < Minitest::Test
                             %(<atem:parameter name="days">3</atem:parameter>\n</atem:invoke>\n</atem:function_calls>))
      assert_equal 'get_weather', call.dig(:function, :name)
      assert_equal({'city'=>'New & York', 'days'=>3}, JSON.parse(call.dig(:function, :arguments)))
 -    assert_nil chat.parse_call(%(<atem:function_calls>\n<atem:invoke name="other">\n</atem:invoke>\n</atem:function_calls>))
-+    unknown = chat.parse_call(%(<atem:function_calls>\n<atem:invoke name="get_weather.get_weather">\n<atem:parameter name="days">3</atem:parameter>\n) +
-+                              %(</atem:invoke>\n</atem:function_calls>))
-+    assert_equal 'get_weather.get_weather', unknown.dig(:function, :name)
-+    assert_equal({'days'=>'3'}, JSON.parse(unknown.dig(:function, :arguments)))
++    assert_equal 'other', chat.parse_call(%(<atem:function_calls>\n<atem:invoke name="other">\n</atem:invoke>\n</atem:function_calls>)).dig(:function, :name)
      assert_nil chat.parse_call('not a call')
    end
  
+@@ -71,7 +71,7 @@ class MuseChatTest < Minitest::Test
+      block(invoke).tr('"', "'") => [['Paris'], ''],
+      # A value may show the format itself.
+      block(invoke('get_weather', '<atem:invoke name="x">')) => [['<atem:invoke name="x">'], '']}.each do |text, expected|
+-      assert_nil chat.parse_call(text) unless expected.first == ['<atem:invoke name="x">']
++      assert_nil chat.parse_call(text) unless expected.first == ['<atem:invoke name="x">'] || text.include?('functions.')
+       assert_equal expected, cities.(text), text
+     end
+     # Incomplete or unknown calls leave the whole message as text.
