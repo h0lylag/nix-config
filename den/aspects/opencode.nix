@@ -1,7 +1,6 @@
-# OpenCode's user configuration. Its AGENTS.md and PERSONALITY.md come from
-# den/aspects/agent-instructions.nix, which this aspect includes; `instructions`
-# below lists the persona, since OpenCode loads extra instruction files only
-# through configuration.
+# OpenCode's user configuration. Its AGENTS.md and the plugin that adds the
+# persona come from den/aspects/agent-instructions.nix, which this aspect
+# includes.
 #
 # This aspect owns ~/.config/opencode/opencode.json, a read-only store symlink
 # holding the shared model, providers, MCP servers and compaction settings, so
@@ -47,7 +46,6 @@
         source = (pkgs.formats.json { }).generate "opencode.json" {
           "$schema" = "https://opencode.ai/config.json";
           model = models.default;
-          instructions = [ "${config.xdg.configHome}/opencode/PERSONALITY.md" ];
 
           providers = models.opencode;
 
