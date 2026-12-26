@@ -86,13 +86,6 @@ in
       ready = null;
     };
 
-    hexstrike-python313 = {
-      files = [ "den/aspects/hexstrike.nix" ];
-      why = "nixpkgs-unstable's Python 3.14 marks mitmproxy broken, and its angr is not cached.";
-      removeWhen = "Python 3.14's mitmproxy evaluates and its angr is cached; switch the env back to python3. The probe sees only mitmproxy.";
-      ready = (builtins.tryEval unstable.python3Packages.mitmproxy.outPath).success;
-    };
-
     prism-django-pydantic = {
       files = [ "pkgs/prism-django/package.nix" ];
       why = "django-esi 9.6 needs a newer Pydantic stack than nixpkgs provides.";

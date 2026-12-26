@@ -20,7 +20,6 @@ in
       den.aspects.desktop
       den.aspects.star-citizen
       den.aspects.rea
-      #den.aspects.hexstrike
       den.aspects.llm
       den.aspects.omp
       den.aspects.kilo
