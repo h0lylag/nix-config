@@ -2,31 +2,45 @@
 
 This repository contains my personal collection of [NixOS](https://nixos.org/) configuration files. It is used to manage and deploy my machines.
 
-## M75q cluster deployment
+## Deployment
 
-[Colmena](https://colmena.cli.rs/unstable/tutorial/flakes.html) manages the six
-M75q hosts listed in [`den/colmena.nix`](den/colmena.nix). `343-guilty-spark` is
-excluded. The hive reuses each host's Den module, pinned nixpkgs, and special
-arguments. Builds run through the deploying machine's Nix daemon
-(`deployment.buildOnTarget = false`), using any configured distributed builders.
+[Colmena](https://colmena.cli.rs/unstable/tutorial/flakes.html) manages every host.
+[`den/colmena.nix`](den/colmena.nix) gives each one a single tag: `workstation`,
+`server` or `m75q`.
 
-The CLI is installed by the workstation aspect. From this repository, you can
-also use the pinned CLI immediately through `nix run .#colmena --`:
+[`scripts/deploy.sh`](scripts/deploy.sh) deploys the commit on `origin/main`:
 
 ```sh
-# Evaluate the hive without building or deploying.
-nix run .#colmena -- eval -E '{ nodes, ... }: builtins.attrNames nodes'
+# Compare each host's revision with origin/main. Changes nothing.
+scripts/deploy.sh status
 
-# Build the cluster configurations without deploying.
-nix run .#colmena -- build --on @m75q
+# Deploy and activate every host except coagulation.
+scripts/deploy.sh
 
-# Deploy and activate the cluster configurations.
-nix run .#colmena -- apply --on @m75q
+# Build without activating.
+scripts/deploy.sh --on @m75q build
 
-# Deploy a single node.
-nix run .#colmena -- apply --on 001-shamed-instrument
+# Deploy some hosts, by name, glob or tag. @server includes coagulation.
+scripts/deploy.sh --on warlock,@m75q
 ```
 
-Targets use their Tailscale MagicDNS hostnames and root SSH access. The existing
-root authorized key is `chris@relic`; load that key into your SSH agent when
-deploying from another workstation. All hive nodes belong to the `m75q` tag.
+It skips hosts that SSH cannot reach. `coagulation` builds for other hosts, so it is
+deployed only when `--on` selects it, and always last. The workstation you run the
+script on deploys itself locally. `--dirty` deploys uncommitted or unpushed work, and
+`--help` lists the rest.
+
+Each host builds its own system (`deployment.buildOnTarget = true`). `backwash`,
+`relic`, `midship`, `turf` and `warlock` send their builds to `coagulation`.
+
+Colmena connects as root to each host's Tailscale MagicDNS name. Root accepts the keys
+`chris@relic` and `chris@backwash`; from another workstation, load one of them into your
+SSH agent.
+
+[`scripts/m75q.sh`](scripts/m75q.sh) also wakes, reboots and powers off the six M75q
+hosts, and runs commands on them.
+
+The workstation aspect installs the Colmena CLI. To use the pinned version directly:
+
+```sh
+nix run .#colmena -- eval -E '{ nodes, ... }: builtins.attrNames nodes'
+```
