@@ -42,7 +42,7 @@ stdenv.mkDerivation (finalAttrs: {
     hash = "sha256-CrFsUtgkAO+4nJaK8qmbHR/BJwGeBe1PYmaVI3nG9Dg=";
   };
 
-  patches = [ ./glimmer-history.patch ];
+  patches = [ ./patches/glimmer-history.patch ];
 
   cmakeDir = "../engine";
 
@@ -152,7 +152,7 @@ stdenv.mkDerivation (finalAttrs: {
       pname = "strata-glimmer";
       inherit (finalAttrs) version src;
 
-      patches = [ ./glimmer-image-reuse.patch ];
+      patches = [ ./patches/glimmer-image-reuse.patch ];
 
       cmakeDir = "../engine/src/glimmer";
 

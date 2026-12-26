@@ -41,7 +41,7 @@ rustPlatform.buildRustPackage (finalAttrs: {
     npmDepsHash = "sha256-i/aMciCXgSTYEzKwz4iGQ4Y0SjINFuiFvqldm19tUik=";
 
     patches = [
-      (replaceVars ./override-version.patch { inherit (finalAttrs) version; })
+      (replaceVars ./patches/override-version.patch { inherit (finalAttrs) version; })
     ];
 
     installPhase = ''

@@ -26,29 +26,29 @@
     ../hosts/midship/default.nix
     ../hosts/coagulation/default.nix
     ../hosts/coagulation/containers/den.nix
-    ./aspects/container-base.nix
-    ./aspects/agent-bus.nix
-    ./aspects/rea.nix
-    ./aspects/llm
-    ./aspects/kilo.nix
-    ./aspects/agent-instructions.nix
-    ./aspects/omp.nix
-    ./aspects/opencode.nix
-    ./aspects/packages.nix
-    ./aspects/tailscale.nix
-    ./aspects/sops-age-key.nix
-    ./aspects/star-citizen.nix
     ./aspects/base.nix
     ./aspects/common.nix
+    ./aspects/container-base.nix
     ./aspects/distributed-build.nix
     ./aspects/m75q.nix
-    ./aspects/workstation.nix
-    ./aspects/plasma.nix
-    ./aspects/xfce.nix
-    ./aspects/pipewire.nix
-    ./aspects/gaming.nix
+    ./aspects/packages.nix
     ./aspects/podman.nix
-    ./aspects/desktop.nix
-    ./aspects/nixcord.nix
+    ./aspects/sops-age-key.nix
+    ./aspects/tailscale.nix
+    ./aspects/desktop/desktop.nix
+    ./aspects/desktop/gaming.nix
+    ./aspects/desktop/nixcord.nix
+    ./aspects/desktop/pipewire.nix
+    ./aspects/desktop/plasma.nix
+    ./aspects/desktop/star-citizen.nix
+    ./aspects/desktop/workstation.nix
+    ./aspects/desktop/xfce.nix
+    ./aspects/llm
+    ./aspects/llm/agents/agent-bus.nix
+    ./aspects/llm/agents/agent-instructions.nix
+    ./aspects/llm/agents/kilo.nix
+    ./aspects/llm/agents/omp.nix
+    ./aspects/llm/agents/opencode.nix
+    ./aspects/llm/agents/rea.nix
   ];
 }

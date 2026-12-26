@@ -280,7 +280,7 @@ in
       # from plain hipBLAS.
       STRATA_HIPBLASLT_TUNING = "${strata}/share/strata/tools/hip/gfx1100-hipblaslt-100202.txt";
       # omp reaches this server by its MagicDNS name (local.omp.llmHost in
-      # den/aspects/omp.nix); without this the DNS-rebinding Host check answers
+      # den/aspects/llm/agents/omp.nix); without this the DNS-rebinding Host check answers
       # that name with 403. IP-literal clients always pass, as before.
       STRATA_ALLOWED_HOSTS = tailnetName;
       # Hand a well-formed call of a tool the request did not declare back as a

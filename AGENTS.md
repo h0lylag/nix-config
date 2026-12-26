@@ -69,9 +69,12 @@
   declaration, host aspect selection, and host-local NixOS configuration.
   `hosts/coagulation/containers/den.nix` selects active containers. The six M75q
   hosts share `hosts/m75q-hardware-common.nix` and `hosts/m75q-disko-common.nix`.
-- `den/aspects/` owns shared configuration bundles, including base/common,
-  workstation/gaming, distributed builds, package configuration, Tailscale, and
-  SOPS age-key setup. The SOPS age-key aspect owns the upstream SOPS module import.
+- `den/aspects/` owns shared configuration bundles. System-wide aspects sit at its top
+  level: base/common, containers, distributed builds, package configuration, Tailscale
+  and SOPS age-key setup, whose aspect owns the upstream SOPS module import. `desktop/`
+  holds the graphical session, workstation, gaming and Discord aspects; `llm/` the
+  model servers; and `llm/agents/` the coding agents (omp, Kilo, OpenCode), their
+  instructions and their tools.
   `den/aspects/distributed-build.nix` pairs coagulation's builder aspect with the
   client aspect. Clients log in as `nix-ssh` with their SSH host keys, so a new
   client's host public key goes in `ssh-keys.nix` and its name in that file's
@@ -80,8 +83,8 @@
   subdirectory is a preset that clients select by file name. The `llm` aspect
   is relic's GPU stack (`models/gpu/`), which also has `strata.service`: llama-swap
   taking turns between Strata's models and Citri's Muse Glimmer (`strata.nix`).
-  `agent-models.nix` lists the local models for omp, Kilo and OpenCode; `llm-cpu` is coagulation's CPU-only
-  stack: llama-swap starting ik_llama.cpp's llama-server per preset
+  `agents/agent-models.nix` lists the local models for omp, Kilo and OpenCode.
+  `llm-cpu` is coagulation's CPU-only stack: llama-swap starting ik_llama.cpp's llama-server per preset
   (`models/cpu/`, files in `/var/lib/llm-models`), with Open WebUI in front.
 - Each host explicitly declares `users.chris`. `users/chris/default.nix` owns the
   shared account through Den's `user` class, opts into `host-aspects` projection,
@@ -99,6 +102,9 @@
   discovers them as `pkgs.local.<name>`; explicit entries handle exceptions.
   `overlays/default.nix` catalogs source and local overlays, plus scoped replacements
   and fixes; Den aspects select which to apply.
+- Every patch is in a directory named `patches`. A patch for a recipe in `pkgs/` goes in
+  `pkgs/<name>/patches/`; a patch for a package from nixpkgs or another flake goes in the
+  top-level `patches/<package>/`, whichever host or aspect applies it.
 - `workarounds.nix` lists temporary workarounds: security pins, backports, disabled
   services, and overrides kept until upstream catches up. Each entry names its files,
   reason, and removal condition, plus a `ready` probe evaluated against the locked

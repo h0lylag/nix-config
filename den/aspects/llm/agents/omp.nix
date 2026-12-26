@@ -1,5 +1,5 @@
 # OMP (can1357/oh-my-pi): custom model providers. Its system prompt append and
-# persona come from den/aspects/agent-instructions.nix, which this aspect
+# persona come from den/aspects/llm/agents/agent-instructions.nix, which this aspect
 # includes; each omp host sets local.agents.machineNotes there. Hosts that never
 # run omp (the M75q cluster, 343-guilty-spark) omit this aspect.
 { den, ... }:
@@ -40,7 +40,7 @@
         # The file exists hand-written on backwash and relic, so take it over.
         force = true;
         source = (pkgs.formats.yaml { }).generate "models.yml" {
-          providers = (import ./llm/agent-models.nix config.local.omp).omp;
+          providers = (import ./agent-models.nix config.local.omp).omp;
         };
       };
     };

@@ -1,6 +1,6 @@
 { inputs, den, ... }:
 let
-  overlays = import ../../overlays { inherit inputs; };
+  overlays = import ../../../overlays { inherit inputs; };
 in
 {
   den.aspects.gaming.nixos =

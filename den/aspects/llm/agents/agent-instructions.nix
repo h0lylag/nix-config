@@ -26,12 +26,12 @@
   den.aspects.agent-instructions = {
     nixos.sops.secrets = {
       personality = {
-        sopsFile = ../../secrets/personality.md;
+        sopsFile = ../../../../secrets/personality.md;
         format = "binary";
         owner = "chris";
       };
       personality2 = {
-        sopsFile = ../../secrets/personality2.md;
+        sopsFile = ../../../../secrets/personality2.md;
         format = "binary";
         owner = "chris";
       };

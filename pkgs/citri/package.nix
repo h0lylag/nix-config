@@ -72,7 +72,7 @@ let
       runHook postUnpack
     '';
 
-    patches = [ ./allowed-hosts.patch ];
+    patches = [ ./patches/allowed-hosts.patch ];
 
     dontConfigure = true;
     dontBuild = true;
@@ -109,9 +109,9 @@ stdenv.mkDerivation (finalAttrs: {
   patches = [
     # Muse Glimmer sometimes calls `glob.glob` for `glob`. Upstream returns a call
     # to an unknown tool as text and ends the turn, so agents stop there.
-    ./unknown-tool-calls.patch
+    ./patches/unknown-tool-calls.patch
     # Upstream's open pull request #9: nearly halves the time to tokenize long chats.
-    ./special-token-index.patch
+    ./patches/special-token-index.patch
   ];
 
   postPatch = ''

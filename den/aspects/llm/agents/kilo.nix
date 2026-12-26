@@ -6,7 +6,7 @@
 # at runtime, such as the selected model, and overrides this file key by key.
 # Keep stale copies of the managed settings out of kilo.jsonc, or they win.
 #
-# Kilo's AGENTS.md and PERSONALITY.md come from den/aspects/agent-instructions.nix;
+# Kilo's AGENTS.md and PERSONALITY.md come from den/aspects/llm/agents/agent-instructions.nix;
 # `instructions` below lists the persona, since Kilo loads only one global
 # AGENTS.md.
 { den, ... }:
@@ -52,7 +52,7 @@
         web_search = true;
         instructions = [ "${config.xdg.configHome}/kilo/PERSONALITY.md" ];
 
-        provider = (import ./llm/agent-models.nix cfg).kilo;
+        provider = (import ./agent-models.nix cfg).kilo;
 
         # The model server has one slot, so parallel subagents just queue.
         permission = {

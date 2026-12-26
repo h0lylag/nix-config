@@ -23,10 +23,10 @@
             options.programs.nixcord.discord.phoenix.equicord.package.default.overrideAttrs
               (old: {
                 patches = (old.patches or [ ]) ++ [
-                  ./nixcord-settings-button.patch
-                  ./nixcord-spawn-hook.patch
-                  ./nixcord-request-guard.patch
-                  ./nixcord-role-gap.patch
+                  ../../../patches/equicord-phoenix/nixcord-settings-button.patch
+                  ../../../patches/equicord-phoenix/nixcord-spawn-hook.patch
+                  ../../../patches/equicord-phoenix/nixcord-request-guard.patch
+                  ../../../patches/equicord-phoenix/nixcord-role-gap.patch
                 ];
               });
         };

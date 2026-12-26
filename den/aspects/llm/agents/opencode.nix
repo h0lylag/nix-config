@@ -1,5 +1,5 @@
 # OpenCode's user configuration. Its AGENTS.md and the plugin that adds the
-# persona come from den/aspects/agent-instructions.nix, which this aspect
+# persona come from den/aspects/llm/agents/agent-instructions.nix, which this aspect
 # includes.
 #
 # This aspect owns ~/.config/opencode/opencode.json, a read-only store symlink
@@ -20,7 +20,7 @@
       ...
     }:
     let
-      models = import ./llm/agent-models.nix config.local.opencode;
+      models = import ./agent-models.nix config.local.opencode;
     in
     {
       options.local.opencode = {
