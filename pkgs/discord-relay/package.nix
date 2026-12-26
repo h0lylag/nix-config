@@ -163,6 +163,8 @@ pkgs.stdenv.mkDerivation {
     runHook postInstall
   '';
 
+  passthru = { inherit discordPySelf; };
+
   meta = with lib; {
     description = "Discord Relay Bot";
     homepage = "https://github.com/Outback-Steakhouse-Of-Pancakes/discord-relay";

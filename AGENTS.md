@@ -104,7 +104,9 @@
   and fixes; Den aspects select which to apply.
 - Every patch is in a directory named `patches`. A patch for a recipe in `pkgs/` goes in
   `pkgs/<name>/patches/`; a patch for a package from nixpkgs or another flake goes in the
-  top-level `patches/<package>/`, whichever host or aspect applies it.
+  top-level `patches/<package>/`, whichever host or aspect applies it. A patch that only
+  fits software to Nix, such as for the read-only store, is permanent and gets a comment in
+  its recipe; every other patch is temporary and gets an entry in `workarounds.nix`.
 - `workarounds.nix` lists temporary workarounds: security pins, backports, disabled
   services, and overrides kept until upstream catches up. Each entry names its files,
   reason, and removal condition, plus a `ready` probe evaluated against the locked

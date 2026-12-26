@@ -19,6 +19,7 @@ let
   strataVersion = inputs.self.legacyPackages.x86_64-linux.strata.version;
   citriVersion = inputs.self.legacyPackages.x86_64-linux.citri.version;
   citriCoreVersion = inputs.self.legacyPackages.x86_64-linux.citri.core.version;
+  discordPySelfVersion = inputs.self.legacyPackages.x86_64-linux.discord-relay.discordPySelf.version;
   equicordPhoenixRev = inputs.nixcord.packages.x86_64-linux.equicord-phoenix.src.rev;
   phoenixVersion = inputs.nixcord.packages.x86_64-linux.discord-phoenix.version;
 in
@@ -217,6 +218,16 @@ in
       why = "Citri searches the whole chat once per special token, which took 325 ms at 189K tokens on relic and 182 ms with the patch, on every turn. The patch is upstream's open pull request #9.";
       removeWhen = "a Citri release includes #9 or its own fix. The probe only sees that the package moved past 0.3.7, so verify in its rx7900xtx/chat.rb.";
       ready = citriVersion != "0.3.7";
+    };
+
+    discord-py-self-ws-message-size = {
+      files = [
+        "pkgs/discord-relay/package.nix"
+        "pkgs/discord-relay/patches/discord-py-self-2.1.0-max-ws-message-size.patch"
+      ];
+      why = "curl-cffi releases after 0.14 limit WebSocket messages to 4 MB, too small for the gateway messages of accounts in many guilds. Backports discord.py-self's merged pull request #897, which raises the limit to 15 MiB.";
+      removeWhen = "the package uses a discord.py-self release after 2.1.0, which includes #897. The probe reads the packaged version, so check PyPI for a new release when updating discord-relay.";
+      ready = discordPySelfVersion != "2.1.0";
     };
 
     equicord-phoenix-settings-button = {

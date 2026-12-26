@@ -40,6 +40,7 @@ rustPlatform.buildRustPackage (finalAttrs: {
 
     npmDepsHash = "sha256-i/aMciCXgSTYEzKwz4iGQ4Y0SjINFuiFvqldm19tUik=";
 
+    # The build asks git for its version, which the source archive cannot answer.
     patches = [
       (replaceVars ./patches/override-version.patch { inherit (finalAttrs) version; })
     ];
