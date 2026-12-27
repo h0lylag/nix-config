@@ -8,16 +8,15 @@ Usage: scripts/llama-ab/ab.sh [OPTIONS] ARM...
 A/B arms for llama-server on relic's GPU, measured like scripts/strata-ab (same
 bench.py prompts, corpus and first-token logprob probes, same compare.py table), so
 the numbers line up with Strata's. Each arm runs llama-server as a transient unit,
-llama-ab.service, sandboxed like llama-cpp.service (DynamicUser, ProtectSystem and
-the rest), with Strata's Qwen3.8-Flash-Next IQ3_S bind-mounted read-only. Starting
-it stops llama-cpp, strata and maya. On exit the unit is stopped and
-compaction_proactiveness is restored.
+llama-ab.service, in a sandbox (DynamicUser, ProtectSystem and the rest), with Strata's Qwen3.8-Flash-Next IQ3_S bind-mounted read-only. Starting
+it stops llama-swap. On exit the unit is stopped, compaction_proactiveness is
+restored and llama-swap runs again if it did before.
 
 An arm is parts joined by '+', for example stock, boosts+lim+dflash:
-  stock        nixpkgs' llama.cpp (relic's services.llama-cpp.package; the default)
+  stock        nixpkgs' llama.cpp (relic's pkgs.llama-cpp-rocm; the default)
   boosts       pkgs.local.llama-cpp-rdna-boosts
   lim          LimitMEMLOCK=infinity, MemorySwapMax=0
-  thpoff       start under Maya's PR_SET_THP_DISABLE wrapper
+  thpoff       MemoryTHP=disable
   calm         vm.compaction_proactiveness=0
   dflash       DFlash2 drafter: -md $DRAFT, speculative type draft-dflash, 7 drafts
   ngram        speculative type ngram-mod (combines with dflash)
@@ -34,7 +33,7 @@ MemAvailable below MEM_MIN_MIB (6144) for two seconds, and records each arm's lo
 in <arm>.headroom.
 
 Options:
-  --stop-others      stop llama-cpp, strata or maya if one runs
+  --stop-others      stop llama-swap if it runs
   --rounds N         decode rounds per arm (2)
   --prefill SIZES    fresh-prompt sizes in tokens, comma list or '' (16000,64000)
   --sweep ARM        afterwards, run the per-request arms on ARM's server: six rounds
@@ -68,7 +67,7 @@ DRAFT=${DRAFT:-/var/lib/llama-ab/Qwen3.8-Flash-Next-DFlash2-Q8_0.gguf}
 # arm widens the margin by this much. At +0 it left 0.5 GiB free, at +4096 2.9 GiB.
 DRAFT_FIT_EXTRA_MIB=${DRAFT_FIT_EXTRA_MIB:-6144}
 # The watchdog kills the arm below these. At about 1 GiB of free VRAM amdgpu starts
-# evicting into RAM, which locked relic up under Maya.
+# evicting into RAM, which can lock relic up.
 VRAM_MIN_MIB=${VRAM_MIN_MIB:-2048}
 MEM_MIN_MIB=${MEM_MIN_MIB:-6144}
 SUDO=(sudo)
@@ -93,19 +92,17 @@ done
 ((${#arms[@]})) || [[ -n $sweep ]] || { usage >&2; exit 2; }
 ((${#tunes[@]})) || tunes=('{}')
 
-for other in llama-cpp strata maya; do
-  if systemctl is-active -q "$other"; then
-    ((stop_others)) || { echo "$other is active; re-run with --stop-others." >&2; exit 1; }
-    "${SUDO[@]}" systemctl stop "$other"
-  fi
-done
+was_active=0
+if systemctl is-active -q llama-swap; then
+  ((stop_others)) || { echo "llama-swap is active; re-run with --stop-others." >&2; exit 1; }
+  was_active=1
+fi
 
 build() { nix build --no-link --print-out-paths "$flake#nixosConfigurations.relic.$1"; }
-STOCK=${STOCK:-$(build config.services.llama-cpp.package)}
+STOCK=${STOCK:-$(build pkgs.llama-cpp-rocm)}
 BOOSTS=${BOOSTS:-}
-thp_off=$(systemctl cat maya | sed -n 's/^ExecStart=\([^ ]*thp-off\) .*/\1/p' | head -1)
-rocr=$(systemctl show llama-cpp -p Environment --value | tr ' ' '\n' | sed -n 's/^ROCR_VISIBLE_DEVICES=//p')
-strata_share=$(systemctl show strata -p Environment --value | tr ' ' '\n' |
+rocr=$(systemctl show llama-swap -p Environment --value | tr ' ' '\n' | sed -n 's/^ROCR_VISIBLE_DEVICES=//p')
+strata_share=$(systemctl show llama-swap -p Environment --value | tr ' ' '\n' |
   sed -n 's|^STRATA_HIPBLASLT_TUNING=\(.*\)/tools/hip/.*|\1|p')
 proactive0=$(cat /proc/sys/vm/compaction_proactiveness)
 mkdir -p "$OUT"
@@ -156,9 +153,12 @@ cleanup() {
   guard_stop
   stop_unit
   sysctl_w compaction_proactiveness "$proactive0"
-  echo "Restored: $UNIT stopped, compaction_proactiveness $proactive0. Results: $OUT"
+  local swap=stopped
+  if ((was_active)) && "${SUDO[@]}" systemctl start llama-swap; then swap=running; fi
+  echo "Restored: $UNIT stopped, llama-swap $swap, compaction_proactiveness $proactive0. Results: $OUT"
 }
 trap cleanup EXIT
+if ((was_active)); then "${SUDO[@]}" systemctl stop llama-swap; fi
 
 start_arm() {
   local arm=$1 part bin=$STOCK lim=0 thpoff=0 calm=0 envs=() args=() spec=() e
@@ -201,18 +201,14 @@ start_arm() {
     -p DynamicUser=yes -p PrivateUsers=yes -p PrivateTmp=yes -p ProtectSystem=strict -p ProtectHome=yes
     -p NoNewPrivileges=yes -p MemoryDenyWriteExecute=yes -p LockPersonality=yes -p TimeoutStopSec=15
     -p "BindReadOnlyPaths=$MODEL_DIR:/run/llama-ab/model"
-    -p "Conflicts=llama-cpp.service" -p "Conflicts=strata.service" -p "Conflicts=maya.service"
+    -p "Conflicts=llama-swap.service"
     -p "Environment=ROCR_VISIBLE_DEVICES=$rocr"
   )
   [[ -e $DRAFT ]] && props+=(-p "BindReadOnlyPaths=$DRAFT:/run/llama-ab/draft.gguf")
   ((lim)) && props+=(-p LimitMEMLOCK=infinity -p MemorySwapMax=0)
   for e in "${envs[@]}"; do props+=(-p "Environment=$e"); done
-  local cmd=()
-  if ((thpoff)); then
-    [[ -n $thp_off ]] || { echo "no thp-off wrapper in maya.service" >&2; exit 2; }
-    cmd+=("$thp_off")
-  fi
-  cmd+=("$bin/bin/llama-server" -m "/run/llama-ab/model/$MODEL_FILE" --host 127.0.0.1 --port "$PORT"
+  ((thpoff)) && props+=(-p MemoryTHP=disable)
+  local cmd=("$bin/bin/llama-server" -m "/run/llama-ab/model/$MODEL_FILE" --host 127.0.0.1 --port "$PORT"
     -c 262144 -fa on --parallel 1 --fit on --fit-target 4096 -b 2048 -ub 2048 --no-ui "${args[@]}")
   printf '%q ' "${cmd[@]}" >"$OUT/$arm.cmd"
   echo >>"$OUT/$arm.cmd"

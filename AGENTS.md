@@ -79,10 +79,14 @@
   client aspect. Clients log in as `nix-ssh` with their SSH host keys, so a new
   client's host public key goes in `ssh-keys.nix` and its name in that file's
   `clients`.
-  `den/aspects/llm/` runs llama-server as a router; each file in a `models/`
-  subdirectory is a preset that clients select by file name. The `llm` aspect
-  is relic's GPU stack (`models/gpu/`), which also has `strata.service`: llama-swap
-  taking turns between Strata's models and Citri's Muse Glimmer (`strata.nix`).
+  `den/aspects/llm/` puts one llama-swap in front of each host's engines. The `llm`
+  aspect is relic's GPU stack: `llama-swap.service` on port 8081 (`llama-swap-gpu.nix`)
+  is the only model endpoint, loads one model at a time and also proxies coagulation's.
+  Each engine is a plain file in `engines/`, not a module, that returns llama-swap model
+  entries: `strata.nix`, `citri.nix`
+  and `llama-cpp.nix`, which serves each preset in `models/gpu/` as `<file name>-llama-cpp`.
+  Never give an engine a service of its own. Strata and Citri serve the same
+  abliterated Muse Glimmer files (`models/glimmer-abliterated.nix`).
   `agents/agent-models.nix` lists the local models for omp, Kilo and OpenCode.
   `llm-cpu` is coagulation's CPU-only stack: llama-swap starting ik_llama.cpp's llama-server per preset
   (`models/cpu/`, files in `/var/lib/llm-models`), with Open WebUI in front.
@@ -170,12 +174,12 @@
 - `scripts/deploy-prism.sh` runs `nix flake update prism` and commits the `flake.lock` change
   locally. Run it only when asked: it makes a commit and moves one input.
 - `scripts/strata-ab/ab.sh` A/B-tests relic's Strata settings through runtime drop-ins,
-  for Qwen or, with `--model glimmer`, Muse Glimmer. It restores the unit, sysctls and
-  Strata's launch choices on exit; `compare.py` pairs answers to the same prompt. It stops
-  Maya, since the model servers share the GPU.
+  for Qwen or, with `--model glimmer`, Muse Glimmer. It restarts `llama-swap.service` and
+  restores the unit, sysctls and Strata's launch choices on exit; `compare.py` pairs
+  answers to the same prompt.
 - `scripts/llama-ab/ab.sh` runs the same benchmark against llama-server builds and flags
-  on Strata's Qwen3.8-Flash-Next model, as a transient unit sandboxed like
-  `llama-cpp.service`; its results read with the same `compare.py`.
+  on Strata's Qwen3.8-Flash-Next model, as a sandboxed transient unit
+  that stops `llama-swap.service` meanwhile; its results read with the same `compare.py`.
 - Keep tools required by a host or service declarative in the appropriate aspect, host,
   or package; use `comma` only for transient agent and maintenance work.
 

@@ -1,8 +1,9 @@
-# Curated coding models. The GPU servers on relic share a device and run
-# one at a time; its Strata service loads whichever of its models a request
-# names. Keep the CPU fallback available while they are stopped.
+# Curated coding models. relic's llama-swap loads whichever of its models a
+# request names, one at a time. It also proxies coagulation's, but the agents
+# reach those directly, so that they still work while relic is down.
 { llmHost, llmCpuHost }:
 let
+  relic = "http://${llmHost}:8081/v1";
   # Muse Glimmer always thinks; it has no off level.
   glimmerDefaultEffort = "high";
   glimmerEffort = {
@@ -29,49 +30,70 @@ let
       };
     };
   };
+  qwenEffort = {
+    defaultEffort = "medium";
+    # Without requiresEffort = false OMP clamps off to the lowest effort.
+    omp = {
+      thinking = {
+        mode = "effort";
+        efforts = [
+          "low"
+          "medium"
+          "xhigh"
+        ];
+        requiresEffort = false;
+      };
+      compat = {
+        thinkingFormat = "qwen-chat-template";
+        qwenTemplateReasoningEffort = true;
+        supportsReasoningEffort = true;
+        maxTokensField = "max_tokens";
+      };
+    };
+    efforts = {
+      low = "low";
+      medium = "medium";
+      xhigh = "xhigh";
+      off = "none";
+    };
+  };
+  # Qwen3.6 only supports turning thinking off, not graded effort.
+  thinkingSwitch = {
+    efforts.off = "none";
+    omp.compat = {
+      thinkingFormat = "qwen-chat-template";
+      qwenTemplateReasoningEffort = false;
+      supportsReasoningEffort = false;
+      maxTokensField = "max_tokens";
+    };
+  };
   models = {
     strata = {
-      url = "http://${llmHost}:8081/v1";
+      url = relic;
       provider = "Strata";
       id = "qwen3.8-flash-next-iq3_s";
       name = "Qwen3.8 Flash Next IQ3_S (Strata)";
       output = 49152;
-      defaultEffort = "medium";
-      # Without requiresEffort = false OMP clamps off to the lowest effort.
-      omp = {
-        thinking = {
-          mode = "effort";
-          efforts = [
-            "low"
-            "medium"
-            "xhigh"
-          ];
-          requiresEffort = false;
-        };
-        compat = {
-          thinkingFormat = "qwen-chat-template";
-          qwenTemplateReasoningEffort = true;
-          supportsReasoningEffort = true;
-          maxTokensField = "max_tokens";
-        };
-      };
-      efforts = {
-        low = "low";
-        medium = "medium";
-        xhigh = "xhigh";
-        off = "none";
-      };
-    };
+    }
+    // qwenEffort;
     glimmer = {
-      url = "http://${llmHost}:8081/v1";
+      url = relic;
       provider = "Strata Glimmer";
       id = "glimmer-ud-q4_k_xl";
       name = "Muse Glimmer 1.5 30B Q4_K_XL (Strata)";
       output = 65536;
     }
     // glimmerEffort;
+    glimmer_abliterated = {
+      url = relic;
+      provider = "Strata Glimmer Abliterated";
+      id = "glimmer-int4-abliterated-strata";
+      name = "Muse Glimmer 1.5 30B INT4 Abliterated (Strata)";
+      output = 65536;
+    }
+    // glimmerEffort;
     citri = {
-      url = "http://${llmHost}:8081/v1";
+      url = relic;
       provider = "Citri";
       id = "glimmer-int4-citri";
       name = "Muse Glimmer 1.5 30B INT4 (Citri)";
@@ -79,58 +101,21 @@ let
     }
     // glimmerEffort;
     citri_abliterated = {
-      url = "http://${llmHost}:8081/v1";
+      url = relic;
       provider = "Citri Abliterated";
       id = "glimmer-int4-abliterated-citri";
       name = "Muse Glimmer 1.5 30B INT4 Abliterated (Citri)";
       output = 65536;
     }
     // glimmerEffort;
-    maya = {
-      url = "http://${llmHost}:8099/v1";
-      provider = "Maya";
-      id = "glm-5.3-flash";
-      name = "GLM-5.3-Flash Maya-S24 (Maya)";
-      output = 65536;
-      efforts = {
-        low = "low";
-        medium = "high";
-        high = "high";
-        xhigh = "max";
-      };
-      omp = {
-        thinking = {
-          minLevel = "low";
-          maxLevel = "xhigh";
-          mode = "effort";
-        };
-        compat = {
-          thinkingFormat = "qwen-chat-template";
-          qwenTemplateReasoningEffort = true;
-          supportsReasoningEffort = true;
-          maxTokensField = "max_tokens";
-          reasoningEffortMap = {
-            medium = "high";
-            xhigh = "max";
-          };
-        };
-      };
-    };
     coagulation = {
       url = "http://${llmCpuHost}:8090/v1";
       provider = "Coagulation CPU";
       id = "qwen3.6-35b";
       name = "Qwen3.6-35B A3B Q4_K_XL (coagulation CPU)";
       output = 32768;
-      # Qwen3.6 only supports turning thinking off, not graded effort.
-      efforts.off = "none";
-      omp.compat = {
-        thinkingFormat = "qwen-chat-template";
-        qwenTemplateReasoningEffort = false;
-        supportsReasoningEffort = false;
-        maxTokensField = "max_tokens";
-      };
-    };
+    }
+    // thinkingSwitch;
   };
   input = [
     "text"
@@ -169,7 +154,7 @@ in
     package = "aisdk:@ai-sdk/openai-compatible";
     settings = {
       baseURL = m.url;
-      apiKey = if key == "maya" then "local" else "none";
+      apiKey = "none";
     }
     // (if key == "coagulation" then { timeout = false; } else { });
     models.${m.id} = {

@@ -25,12 +25,11 @@
     {
       options.local.opencode = {
         # One MagicDNS name works from every tailnet machine, relic included.
-        # relic's strata also answers to it (STRATA_ALLOWED_HOSTS there). The
-        # ports are the den/aspects/llm/ ones.
+        # relic's engines answer to it (tailnetName in llama-swap-gpu.nix).
         llmHost = lib.mkOption {
           type = lib.types.str;
           default = "relic.tail97ca.ts.net";
-          description = "Host name OpenCode's strata and maya providers are reached under.";
+          description = "Host name OpenCode's relic providers are reached under.";
         };
 
         llmCpuHost = lib.mkOption {

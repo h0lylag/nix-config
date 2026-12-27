@@ -129,15 +129,10 @@ in
             };
           };
 
-          # GPU-specific tuning for the llm aspect's llama-cpp service.
-          services.llama-cpp.package = pkgs.llama-cpp-rocm;
-
           # Expose only the 7900 XTX. ROCm also lists the 7950X3D iGPU (gfx1036),
           # which has no kernels in the build and whose shared RAM --fit counts
           # as VRAM.
-          systemd.services.llama-cpp.environment.ROCR_VISIBLE_DEVICES = "GPU-fc141a98b8b0071b";
-          systemd.services.strata.environment.ROCR_VISIBLE_DEVICES = "GPU-fc141a98b8b0071b";
-          systemd.services.maya.environment.ROCR_VISIBLE_DEVICES = "GPU-fc141a98b8b0071b";
+          systemd.services.llama-swap.environment.ROCR_VISIBLE_DEVICES = "GPU-fc141a98b8b0071b";
 
           # The kernel discards a device coredump, such as an amdgpu hang report,
           # five minutes after creating it and only root can read it.

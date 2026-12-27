@@ -104,25 +104,6 @@ let
 in
 {
   services = {
-    # llama-server only spawns stdio MCP servers, and its unit's
-    # MemoryDenyWriteExecute breaks Node, so mcp-searxng runs as its own
-    # service behind mcp-proxy.
-    # llama-server refuses MCP on a non-loopback host without an API key;
-    # it is reachable only over the tailnet.
-    llama-cpp.settings.allow-unauthenticated-tools = true;
-    llama-cpp.settings.mcp-servers-config = (pkgs.formats.json { }).generate "llama-cpp-mcp.json" {
-      mcpServers.searxng = {
-        command = lib.getExe pkgs.mcp-proxy;
-        args = [
-          "--log-level"
-          "WARNING"
-          "--transport"
-          "streamablehttp"
-          "http://127.0.0.1:${toString mcpSearxngPort}/mcp"
-        ];
-      };
-    };
-
     searx = {
       enable = true;
       environmentFile = searxSecretFile;
@@ -168,12 +149,6 @@ in
   };
 
   systemd.services = {
-    # MCP tools are only listed at startup.
-    llama-cpp = {
-      wants = [ "mcp-searxng.service" ];
-      after = [ "mcp-searxng.service" ];
-    };
-
     # The key only signs limiter and image proxy tokens, both disabled, so it
     # does not need to be a managed secret.
     searx-secret = {
@@ -199,7 +174,7 @@ in
       after = [ "searx.service" ];
       environment = {
         SEARXNG_URL = "http://127.0.0.1:${toString searxPort}";
-        # Reachable only over the tailnet, like llama-server: the firewall
+        # Reachable only over the tailnet, like llama-swap: the firewall
         # trusts tailscale0 and keeps the LAN closed. web_url_read still
         # refuses private URLs, so this does not expose relic's loopback.
         MCP_HTTP_HOST = "::";

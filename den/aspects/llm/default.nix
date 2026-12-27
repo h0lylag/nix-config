@@ -1,11 +1,9 @@
 { ... }:
 {
-  # relic's GPU stack.
+  # relic's GPU stack: llama-swap in front of every engine, and Open WebUI.
   den.aspects.llm.nixos.imports = [
-    ./llama-cpp-gpu.nix
-    ./maya.nix
+    ./llama-swap-gpu.nix
     ./open-webui.nix
-    ./strata.nix
     ./websearch.nix
   ];
 

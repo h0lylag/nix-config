@@ -105,13 +105,6 @@ in
       ready = null;
     };
 
-    maya-thp-disable = {
-      files = [ "den/aspects/llm/maya.nix" ];
-      why = "ROCm advises a discrete GPU's pinned host memory for huge pages; khugepaged's collapses invalidate it and stall Maya's GPU queues for seconds.";
-      removeWhen = "ROCm or amdgpu stops evicting a process's queues when khugepaged collapses its userptr memory; check evicted_ms in /sys/class/kfd/kfd/proc/<pid> with THP left on.";
-      ready = null;
-    };
-
     den-strict-schema = {
       files = [ "den/schema.nix" ];
       why = "Den's blanket strict module rejects valid nixos aspect content at the pinned revision.";
@@ -193,7 +186,7 @@ in
       files = [
         "pkgs/citri/package.nix"
         "pkgs/citri/patches/allowed-hosts.patch"
-        "den/aspects/llm/strata.nix"
+        "den/aspects/llm/engines/citri.nix"
       ];
       why = "Citri answers only requests for localhost while it listens there, and llama-swap passes on the name the client used, so every request from the tailnet would get a 400. The patch adds CITRI_ALLOWED_HOSTS.";
       removeWhen = "Citri can be told which host names to accept, or llama-swap can rewrite the Host header. The probe only sees that Citri's core moved past 0.1.5, so verify in its lib/citri/server.rb.";

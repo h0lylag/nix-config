@@ -27,12 +27,11 @@
     {
       options.local.kilo = {
         # One MagicDNS name works from every tailnet machine, relic included.
-        # relic's strata answers to it (STRATA_ALLOWED_HOSTS there). The ports
-        # are the den/aspects/llm/ ones.
+        # relic's engines answer to it (tailnetName in llama-swap-gpu.nix).
         llmHost = lib.mkOption {
           type = lib.types.str;
           default = "relic.tail97ca.ts.net";
-          description = "Host name Kilo's strata provider is reached under.";
+          description = "Host name Kilo's relic providers are reached under.";
         };
 
         llmCpuHost = lib.mkOption {

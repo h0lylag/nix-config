@@ -1,15 +1,27 @@
-# Open WebUI chat frontend, pointed at relic's llama-server from the browser.
-# This was the build-broken one on nixpkgs-unstable's Python 3.14 (open-webui
-# 0.12.3, makeWrapper rejecting --set FRONTEND_BUILD_DIR); the recipe builds
-# again at the current pin.
+# Open WebUI chat frontend for relic's llama-swap; its model picker lists every
+# engine's models.
 { ... }:
 {
   services.open-webui = {
     enable = true;
 
-    # Not the module's default 8080: llama-server binds [::]:8080, and Open
-    # WebUI starts at boot, so a later start of llama-cpp failed to bind.
     # Matches coagulation's Open WebUI port.
     port = 3000;
+
+    environment = {
+      # The module's defaults, which setting environment replaces.
+      SCARF_NO_ANALYTICS = "True";
+      DO_NOT_TRACK = "True";
+      ANONYMIZED_TELEMETRY = "False";
+
+      # Open WebUI stores these in its database on first start; later
+      # changes go through Admin Settings > Connections.
+      ENABLE_OLLAMA_API = "False";
+      OPENAI_API_BASE_URL = "http://127.0.0.1:8081/v1";
+      OPENAI_API_KEY = "none";
+
+      # Loading a model and reading a long prompt can take minutes.
+      AIOHTTP_CLIENT_TIMEOUT = "3600";
+    };
   };
 }

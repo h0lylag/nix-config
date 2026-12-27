@@ -15,10 +15,9 @@
     }:
     {
       # MagicDNS name of the host running the local model servers. One name
-      # works from every tailnet machine and survives IP reassignment; the
-      # servers' ports are the den/aspects/llm/ ones (strata 8081, maya 8099).
-      # relic's strata also answers to this name (STRATA_ALLOWED_HOSTS there),
-      # because its DNS-rebinding Host check rejects names it does not know.
+      # works from every tailnet machine and survives IP reassignment. Every
+      # engine must be told it (tailnetName in den/aspects/llm/llama-swap-gpu.nix),
+      # because their DNS-rebinding Host checks reject names they do not know.
       options.local.omp.llmHost = lib.mkOption {
         type = lib.types.str;
         default = "relic.tail97ca.ts.net";
