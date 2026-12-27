@@ -13,6 +13,7 @@ Flags may appear in any order; use -- to make the rest literal prompt text.
   relic-pyro-nemo    Pyroclast NemoChonk Nano    off, low, high, max
   relic-pyro-glimmer Pyroclast Glimmer 1.5, refusal-ablated, low, medium, high, xhigh
   relic-pyro-qwen    Pyroclast Qwen3.8 off, low, medium, xhigh
+  relic-valinor      Valinor Nemotron Cascade-3  off, on
   coag|coagulation   CPU Qwen3.6       off, on
 Defaults: relic and relic-pyro-qwen medium, coag/coagulation off, all others
 server default.
@@ -33,7 +34,7 @@ while (( $# )); do
     -t|--thinking) thinking=${2-}; shift 2 ;;
     --) shift; prompt+=("$@"); set -- ;;
     relic|relic-strata-glimmer|relic-glimmer|relic-glimmer-abl|relic-pyro-nemo|relic-pyro-glimmer|relic-pyro-qwen|\
-    coag|coagulation)
+    relic-valinor|coag|coagulation)
       if (( ${#prompt[@]} )); then prompt+=("$1"); shift
       elif [[ -z $target ]]; then target=$1; shift
       else usage >&2; exit 2; fi ;;
@@ -51,6 +52,7 @@ case $target in
   relic-pyro-nemo) host=relic.tail97ca.ts.net:8081; model=nemochonk-nano-pyroclast ;;
   relic-pyro-glimmer) host=relic.tail97ca.ts.net:8081; model=glimmer-int4-abliterated-pyroclast ;;
   relic-pyro-qwen) host=relic.tail97ca.ts.net:8081; model=qwen3.8-flash-next-q4_k_xl-pyroclast ;;
+  relic-valinor) host=relic.tail97ca.ts.net:8081; model=nemotron-cascade-3-iq4_nl_m-valinor ;;
   coag|coagulation) host=coagulation.tail97ca.ts.net:8090; model=qwen3.6-35b ;;
   *) usage >&2; exit 2 ;;
 esac
@@ -61,8 +63,8 @@ case $target in
   *) options='{}' ;;
 esac
 case $target:$thinking in
-  :off|relic:off|relic-pyro-nemo:off|relic-pyro-qwen:off|coag:off|coagulation:off) options='{"reasoning_effort":"none"}' ;;
-  coag:on|coagulation:on) options='{"chat_template_kwargs":{"enable_thinking":true}}' ;;
+  :off|relic:off|relic-pyro-nemo:off|relic-pyro-qwen:off|relic-valinor:off|coag:off|coagulation:off) options='{"reasoning_effort":"none"}' ;;
+  relic-valinor:on|coag:on|coagulation:on) options='{"chat_template_kwargs":{"enable_thinking":true}}' ;;
   relic-strata-glimmer:low|relic-strata-glimmer:medium|relic-strata-glimmer:high|relic-strata-glimmer:xhigh|\
   relic-glimmer:low|relic-glimmer:medium|relic-glimmer:high|relic-glimmer:xhigh|\
   relic-glimmer-abl:low|relic-glimmer-abl:medium|relic-glimmer-abl:high|relic-glimmer-abl:xhigh|\
@@ -71,7 +73,7 @@ case $target:$thinking in
   relic-pyro-qwen:low|relic-pyro-qwen:medium|relic-pyro-qwen:xhigh|\
   relic:low|relic:medium|relic:xhigh)
     options=$(jq -n --arg effort "$thinking" '{reasoning_effort:$effort}') ;;
-  relic:|relic-strata-glimmer:|relic-pyro-nemo:|relic-pyro-glimmer:|relic-pyro-qwen:|relic-glimmer:|relic-glimmer-abl:|coag:|coagulation:) ;;
+  relic:|relic-strata-glimmer:|relic-pyro-nemo:|relic-pyro-glimmer:|relic-pyro-qwen:|relic-glimmer:|relic-glimmer-abl:|relic-valinor:|coag:|coagulation:) ;;
   *) usage >&2; exit 2 ;;
 esac
 

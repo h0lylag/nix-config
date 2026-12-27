@@ -57,7 +57,7 @@ let
       off = "none";
     };
   };
-  # Qwen3.6 only supports turning thinking off, not graded effort.
+  # Qwen3.6 and Cascade-3 only support turning thinking off, not graded effort.
   thinkingSwitch = {
     efforts.off = "none";
     omp.compat = {
@@ -162,6 +162,15 @@ let
       output = 49152;
     }
     // qwenEffort;
+    valinor = {
+      url = relic;
+      provider = "Valinor";
+      id = "nemotron-cascade-3-iq4_nl_m-valinor";
+      name = "Nemotron Labs Cascade-3 30B-A3B IQ4_NL_M (Valinor)";
+      output = 65536;
+      input = [ "text" ];
+    }
+    // thinkingSwitch;
     coagulation = {
       url = "http://${llmCpuHost}:8090/v1";
       provider = "Coagulation CPU";
@@ -171,10 +180,12 @@ let
     }
     // thinkingSwitch;
   };
-  input = [
-    "text"
-    "image"
-  ];
+  inputOf =
+    m:
+    m.input or [
+      "text"
+      "image"
+    ];
   contextOf = m: m.context or 262144;
   limit = m: {
     context = contextOf m;
@@ -190,7 +201,7 @@ in
       (
         {
           inherit (m) name id;
-          inherit input;
+          input = inputOf m;
           reasoning = true;
           contextWindow = contextOf m;
           maxTokens = m.output;
@@ -216,7 +227,7 @@ in
       limit = limit m;
       compatibility.reasoningField = "reasoning_content";
       capabilities = {
-        inherit input;
+        input = inputOf m;
         output = [ "text" ];
         tools = true;
         reasoning.supported = true;
@@ -242,7 +253,7 @@ in
       reasoning = true;
       tool_call = true;
       modalities = {
-        inherit input;
+        input = inputOf m;
         output = [ "text" ];
       };
       limit = limit m;

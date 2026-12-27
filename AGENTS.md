@@ -84,6 +84,7 @@
   is the only model endpoint, loads one model at a time and also proxies coagulation's.
   Each engine is a plain file in `engines/`, not a module, that returns llama-swap model
   entries: `strata.nix`, `citri.nix`, `pyroclast.nix` (files in `/mnt/nvme-970/pyroclast`),
+  `valinor.nix` (a llama.cpp fork serving Nemotron Cascade-3, `models/nemotron-cascade-3.nix`)
   and `llama-cpp.nix`, which serves each preset in `models/gpu/` as `<file name>-llama-cpp`.
   Never give an engine a service of its own. Strata, Citri and Pyroclast serve the same
   abliterated Muse Glimmer files (`models/glimmer-abliterated.nix`).

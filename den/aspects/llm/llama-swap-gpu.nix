@@ -61,6 +61,14 @@ let
         cacheDir = "/var/cache/llama-cpp";
         mcpSearxngPort = config.systemd.services.mcp-searxng.environment.MCP_HTTP_PORT;
       })
+      (import ./engines/valinor.nix {
+        inherit
+          lib
+          pkgs
+          stateDir
+          origin
+          ;
+      })
     ];
     # coagulation's CPU models, listed as coagulation/<preset>. They run there, so
     # asking for one leaves relic's GPU model loaded.
