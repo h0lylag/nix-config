@@ -108,6 +108,60 @@ let
       output = 65536;
     }
     // glimmerEffort;
+    pyroclast_nemochonk = {
+      url = relic;
+      provider = "Pyroclast NemoChonk";
+      id = "nemochonk-nano-pyroclast";
+      name = "NemoChonk Nano 95B Uncensored MXFP4 (Pyroclast)";
+      output = 65536;
+      # Pyroclast maps medium to high and xhigh to max.
+      efforts = {
+        low = "low";
+        high = "high";
+        max = "max";
+        off = "none";
+      };
+      # Pyroclast falls back to low.
+      defaultEffort = "high";
+      kilo.options.reasoningEffort = "high";
+      omp = {
+        thinking = {
+          defaultLevel = "high";
+          mode = "effort";
+          efforts = [
+            "low"
+            "high"
+            "xhigh"
+          ];
+          requiresEffort = false;
+        };
+        compat = {
+          # It reads the effort only from the request itself, not from
+          # chat_template_kwargs.
+          thinkingFormat = "openai";
+          reasoningDisableMode = "none-effort";
+          supportsReasoningEffort = true;
+          maxTokensField = "max_tokens";
+        };
+      };
+    };
+    pyroclast_glimmer = {
+      url = relic;
+      provider = "Pyroclast Glimmer";
+      id = "glimmer-int4-abliterated-pyroclast";
+      name = "Muse Glimmer 1.5 30B INT4 Abliterated (Pyroclast)";
+      context = 196608;
+      output = 65536;
+    }
+    // glimmerEffort;
+    pyroclast_qwen = {
+      url = relic;
+      provider = "Pyroclast Qwen";
+      id = "qwen3.8-flash-next-q4_k_xl-pyroclast";
+      name = "Qwen3.8 Flash Next Q4_K_XL (Pyroclast)";
+      output = 49152;
+    }
+    // qwenEffort;
     coagulation = {
       url = "http://${llmCpuHost}:8090/v1";
       provider = "Coagulation CPU";
@@ -121,9 +175,9 @@ let
     "text"
     "image"
   ];
-  context = 262144;
+  contextOf = m: m.context or 262144;
   limit = m: {
-    inherit context;
+    context = contextOf m;
     inherit (m) output;
   };
 in
@@ -138,7 +192,7 @@ in
           inherit (m) name id;
           inherit input;
           reasoning = true;
-          contextWindow = context;
+          contextWindow = contextOf m;
           maxTokens = m.output;
         }
         // (m.omp or { })

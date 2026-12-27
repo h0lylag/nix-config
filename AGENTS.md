@@ -83,9 +83,9 @@
   aspect is relic's GPU stack: `llama-swap.service` on port 8081 (`llama-swap-gpu.nix`)
   is the only model endpoint, loads one model at a time and also proxies coagulation's.
   Each engine is a plain file in `engines/`, not a module, that returns llama-swap model
-  entries: `strata.nix`, `citri.nix`
+  entries: `strata.nix`, `citri.nix`, `pyroclast.nix` (files in `/mnt/nvme-970/pyroclast`),
   and `llama-cpp.nix`, which serves each preset in `models/gpu/` as `<file name>-llama-cpp`.
-  Never give an engine a service of its own. Strata and Citri serve the same
+  Never give an engine a service of its own. Strata, Citri and Pyroclast serve the same
   abliterated Muse Glimmer files (`models/glimmer-abliterated.nix`).
   `agents/agent-models.nix` lists the local models for omp, Kilo and OpenCode.
   `llm-cpu` is coagulation's CPU-only stack: llama-swap starting ik_llama.cpp's llama-server per preset

@@ -55,6 +55,7 @@ let
           tailnetName
           ;
       })
+      (import ./engines/pyroclast.nix { inherit lib pkgs tailnetName; })
       (import ./engines/llama-cpp.nix {
         inherit lib pkgs origin;
         cacheDir = "/var/cache/llama-cpp";

@@ -1,7 +1,7 @@
 # Muse Glimmer 1.5's INT4 weights with the refusal subspace projected out of them
 # (mrfakename's rank-2 abliteration, measured separately for chat and think mode:
 # 0/100 think-mode refusals, first-token KL 0.13), and Meta's drafter and
-# projector, unedited. Strata and Citri serve the same files.
+# projector, unedited. Strata, Citri and Pyroclast serve the same files.
 #
 # The hashes are that repository's git-LFS OIDs, and the revision is its HEAD
 # commit, so a re-upload upstream cannot break a pinned fetch.

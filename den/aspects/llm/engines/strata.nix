@@ -93,7 +93,7 @@ let
     "draft-k=8"
   ];
 
-  # The weights that Citri serves too. Strata takes no single file or
+  # The weights that Citri and Pyroclast serve too. Strata takes no single file or
   # label of its own for this family: it looks in the file's folder for the build's
   # published names, with the drafter and picture reader beside it.
   abliterated = import ../models/glimmer-abliterated.nix pkgs;
