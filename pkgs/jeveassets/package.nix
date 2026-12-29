@@ -13,11 +13,11 @@
 
 stdenv.mkDerivation rec {
   pname = "jeveassets";
-  version = "8.0.3";
+  version = "8.2.4";
 
   src = fetchzip {
     url = "https://github.com/GoldenGnu/jeveassets/releases/download/jeveassets-${version}/jeveassets-${version}.zip";
-    sha256 = "dxVLvDrTLCtBrldJ/gyYTE8rXOOGNO2PGT61aCg9ZyI=";
+    sha256 = "sha256-5SYdsEqDz3TJ6YUatwvARP/TJ/T1ix0xLF9eD/mc/Eg=";
   };
 
   icon = fetchurl {
@@ -66,7 +66,7 @@ stdenv.mkDerivation rec {
     description = "jEveAssets — EVE Online Asset Manager";
     homepage = "https://github.com/GoldenGnu/jeveassets";
     license = licenses.gpl2;
-    maintainers = [ maintainers.h0lylag ];
+    maintainers = [ ];
     platforms = platforms.all;
     sourceProvenance = [ sourceTypes.binaryBytecode ];
   };

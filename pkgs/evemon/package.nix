@@ -268,7 +268,7 @@ symlinkJoin {
       lib.licenses.mit
       lib.licenses.mpl20
     ];
-    maintainers = [ lib.maintainers.h0lylag ];
+    maintainers = [ ];
     mainProgram = pname;
     platforms = [ "x86_64-linux" ];
     sourceProvenance = [

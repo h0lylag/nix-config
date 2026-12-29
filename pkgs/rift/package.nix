@@ -84,11 +84,11 @@ in
 
 stdenv.mkDerivation (finalAttrs: {
   pname = "rift";
-  version = "6.8.0";
+  version = "6.9.2";
 
   src = fetchurl {
     url = "https://riftforeve.online/download/rift-${finalAttrs.version}-linux-amd64.tar.gz";
-    hash = "sha256-nBIAvDe3uYzuZU2p+ML8CWZJvigDWJ6YqJhKUhMLrFE=";
+    hash = "sha256-iXZKYsEhpYHzTe0cZ+URalD2hvvwEq1IbcXzPNBYc+M=";
   };
 
   nativeBuildInputs = [

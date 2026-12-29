@@ -31,16 +31,16 @@ in
 
 rustPlatform.buildRustPackage (finalAttrs: {
   pname = "eve-preview-manager";
-  version = "1.7.0";
+  version = "1.9.0";
 
   src = fetchFromGitHub {
     owner = "h0lylag";
     repo = "EVE-Preview-Manager";
     tag = "v${finalAttrs.version}";
-    hash = "sha256-uD3OoG7e9E7eY9QlFhqadDx/WtgBkgtwLQhERO3Hs24=";
+    hash = "sha256-MjrrvHPCO1v2odQNVppiPYD7WkBcYpUVW61CodYbXg0=";
   };
 
-  cargoHash = "sha256-/u/f9682gKP8rWP3kPi5dcg+sE4JzgZfn7GlaJnEOyA=";
+  cargoHash = "sha256-KyCIevybmKyWPNMBkRXGbWRJWxpJj1dw84mPnKY8fzs=";
 
   nativeBuildInputs = [
     pkg-config

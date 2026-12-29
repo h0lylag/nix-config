@@ -8,14 +8,13 @@
 
 stdenv.mkDerivation (finalAttrs: {
   pname = "tunarr";
-  version = "2026.10.0";
+  version = "2026.12.1";
 
   src = fetchurl {
     url = "https://github.com/chrisbenincasa/tunarr/releases/download/v${finalAttrs.version}/tunarr-v${finalAttrs.version}-linux-x64.tar.gz";
-    hash = "sha256-vB3woSGzlrjant88XGMSiaurPgjFpa3zKcvpvVZWsaE=";
+    hash = "sha256-mOhxMD/bisoBIYQrLlFxSt7q9nN/H54R78/mDZqlIQM=";
   };
 
-  sourceRoot = ".";
   dontConfigure = true;
   dontBuild = true;
   dontPatchELF = true;
@@ -26,11 +25,9 @@ stdenv.mkDerivation (finalAttrs: {
   installPhase = ''
     runHook preInstall
 
-    install -Dm755 tunarr-v${finalAttrs.version}-linux-x64 \
-      "$out/lib/tunarr/tunarr"
-    install -Dm755 meilisearch "$out/lib/tunarr/meilisearch"
+    install -Dm755 -t "$out/lib/tunarr" tunarr meilisearch ersatztv-channel
 
-    # Both release binaries must remain byte-for-byte intact.  In particular,
+    # The release binaries must remain byte-for-byte intact.  In particular,
     # Tunarr is a Node `pkg` executable whose embedded VFS breaks if its ELF is
     # rewritten by patchelf or strip.
 
@@ -39,6 +36,7 @@ stdenv.mkDerivation (finalAttrs: {
     # paths in the user or service configuration rather than relying on PATH.
     makeWrapper "$out/lib/tunarr/tunarr" "$out/bin/tunarr" \
       --set-default TUNARR_MEILISEARCH_PATH "$out/lib/tunarr/meilisearch" \
+      --set-default TUNARR_ERSATZTV_NEXT_PATH "$out/lib/tunarr/ersatztv-channel" \
       --prefix NIX_LD_LIBRARY_PATH : "${
         lib.makeLibraryPath [
           stdenv.cc.cc
