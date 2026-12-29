@@ -57,11 +57,11 @@ let
   # the built chat page.
   core = stdenv.mkDerivation (finalAttrs: {
     pname = "citri-core";
-    version = "0.1.5";
+    version = "0.2.1";
 
     src = fetchurl {
       url = "https://rubygems.org/downloads/citri-${finalAttrs.version}.gem";
-      sha256 = "076205ee03066479b40c8d08a1404e668a053d32f21493b120912caff2015497";
+      sha256 = "2fd7c6c933711bb082a73f90226eb030c0b1eaefe4f01704f6bccde20fe87a11";
     };
 
     unpackPhase = ''
@@ -93,7 +93,7 @@ let
 in
 stdenv.mkDerivation (finalAttrs: {
   pname = "citri";
-  version = "0.3.7";
+  version = "0.4.1";
 
   # The Muse Glimmer 1.5 engine for the RX 7900 XTX, a Ruby extension over
   # Vulkan compute shaders. llama.cpp, a submodule, supplies the tokenizer and
@@ -103,15 +103,16 @@ stdenv.mkDerivation (finalAttrs: {
     repo = "citri-museglimmer15-rx7900xtx";
     tag = "v${finalAttrs.version}";
     fetchSubmodules = true;
-    hash = "sha256-6cgaXgvixv+Z3ySAfvCN/wd6y6g5xJrhWEeFjzKToFY=";
+    hash = "sha256-kRwIyknfYItjFuwmzg4edGDXRXol7Q7EbR2zjP0UK40=";
   };
 
   patches = [
     # Muse Glimmer sometimes calls `glob.glob` for `glob`. Upstream returns a call
     # to an unknown tool as text and ends the turn, so agents stop there.
     ./patches/unknown-tool-calls.patch
-    # Upstream's open pull request #9: nearly halves the time to tokenize long chats.
-    ./patches/special-token-index.patch
+    # Upstream assumes 4 KiB sparse pages; RADV's are 64 KiB, and the engine then
+    # does not start. Upstream PR #19.
+    ./patches/sparse-page-size.patch
   ];
 
   postPatch = ''

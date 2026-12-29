@@ -17,6 +17,7 @@ let
     pkgs.lib.strings.hasInfix "wrapPythonPrograms"
       (((pkgs.nanopb.passthru or { }).generator or { }).drvAttrs or { }).installPhase or "";
   strataVersion = inputs.self.legacyPackages.x86_64-linux.strata.version;
+  pyroclastVersion = inputs.self.legacyPackages.x86_64-linux.pyroclast.version;
   citriVersion = inputs.self.legacyPackages.x86_64-linux.citri.version;
   citriCoreVersion = inputs.self.legacyPackages.x86_64-linux.citri.core.version;
   discordPySelfVersion = inputs.self.legacyPackages.x86_64-linux.discord-relay.discordPySelf.version;
@@ -112,25 +113,6 @@ in
       ready = inputs.den.rev != "d50f0fce6fc1a8ba00fd0d310746d0e8ecc2f70d";
     };
 
-    harbor-python-dirhash = {
-      files = [
-        "overlays/default.nix"
-        "overlays/python3-packages/dirhash/package.nix"
-      ];
-      why = "python3Packages.dirhash, a harbor runtime dependency, is not packaged in nixpkgs; carry it in the imported unstable set.";
-      removeWhen = "nixpkgs ships python3Packages.dirhash.";
-      ready = unstable.python3Packages ? dirhash;
-    };
-
-    harbor-build-pins = {
-      files = [ "pkgs/harbor/package.nix" ];
-      why = "harbor pins uv_build>=0.13.5 for its build backend and certifi>=2026.10.19; both exceed the locked inputs, so relax the build-system pin and skip the wheel runtime-deps check.";
-      removeWhen = "nixpkgs-unstable ships uv-build 0.13.5+ and certifi 2026.10+; then drop postPatch and dontCheckRuntimeDeps.";
-      ready =
-        lib.versionAtLeast unstable.python3Packages.uv-build.version "0.13.5"
-        && lib.versionAtLeast unstable.python3Packages.certifi.version "2026.10";
-    };
-
     gta6-pengvin-toolchain = {
       files = [
         "pkgs/gta6/build/kerosene.nix"
@@ -168,18 +150,15 @@ in
         "pkgs/strata/patches/glimmer-history.patch"
       ];
       why = "Strata trims the line break that ends Muse Glimmer's thinking and closes thinking that hit its limit without <|start|>assistant, so the next turn's prompt differs there and the engine reads the whole conversation again after a long answer.";
-      removeWhen = "upstream has fixed it. The probe only sees that the package moved past 0.2.41, so verify the fix in the new source: server.py no longer strips the thinking it remembers for Glimmer, and muse_dialect.py's WRAP_UP has <|start|>assistant.";
-      ready = strataVersion != "0.2.41";
+      removeWhen = "upstream has fixed it. The probe only sees that the package moved past 0.2.44, so verify the fix in the new source: server.py no longer strips the thinking it remembers for Glimmer, and muse_dialect.py's WRAP_UP has <|start|>assistant.";
+      ready = strataVersion != "0.2.44";
     };
 
-    strata-glimmer-image-reuse = {
-      files = [
-        "pkgs/strata/package.nix"
-        "pkgs/strata/patches/glimmer-image-reuse.patch"
-      ];
-      why = "One picture in a Muse Glimmer conversation makes every later turn read all of it again (Niko1221/Strata#10996); the patch is upstream's draft pull request #11011, cut down to the AMD engine's files.";
-      removeWhen = "upstream has fixed it. The probe only sees that the package moved past 0.2.41, so verify that the release includes #11011 or another fix for #10996, and that a chat with a picture still reuses its earlier turns.";
-      ready = strataVersion != "0.2.41";
+    pyroclast-unaligned-test = {
+      files = [ "pkgs/pyroclast/package.nix" ];
+      why = "Pyroclast's i_quants_against_the_formula test gives the AVX-512 kernels a buffer that is not 64-byte aligned, and segfaults; the engine's own experts begin on pages.";
+      removeWhen = "a Pyroclast release aligns the test's buffer (flagged for every release after 0.6.24).";
+      ready = pyroclastVersion != "0.6.24";
     };
 
     citri-allowed-hosts = {
@@ -189,8 +168,8 @@ in
         "den/aspects/llm/engines/citri.nix"
       ];
       why = "Citri answers only requests for localhost while it listens there, and llama-swap passes on the name the client used, so every request from the tailnet would get a 400. The patch adds CITRI_ALLOWED_HOSTS.";
-      removeWhen = "Citri can be told which host names to accept, or llama-swap can rewrite the Host header. The probe only sees that Citri's core moved past 0.1.5, so verify in its lib/citri/server.rb.";
-      ready = citriCoreVersion != "0.1.5";
+      removeWhen = "Citri can be told which host names to accept, or llama-swap can rewrite the Host header. The probe only sees that Citri's core moved past 0.2.1, so verify in its lib/citri/server.rb.";
+      ready = citriCoreVersion != "0.2.1";
     };
 
     citri-unknown-tool-calls = {
@@ -199,18 +178,18 @@ in
         "pkgs/citri/patches/unknown-tool-calls.patch"
       ];
       why = "Muse Glimmer sometimes calls a tool by a name it was not given, such as `glob.glob` for `glob`. Citri returns that call as text and ends the turn, so omp and OpenCode take the task as finished. The patch runs `glob.glob` as `glob` and passes any other unknown call on, so the agent answers with an error and the model can try again.";
-      removeWhen = "Citri passes on calls to unknown tools; --enable-tolerant-tool-calls in 0.3.7 still returns them as text. The probe only sees that the package moved past 0.3.7, so verify in parse_call in its rx7900xtx/muse_chat.rb.";
-      ready = citriVersion != "0.3.7";
+      removeWhen = "Citri passes on calls to unknown tools; --enable-tolerant-tool-calls in 0.4.1 still returns them as text. The probe only sees that the package moved past 0.4.1, so verify in parse_call in its rx7900xtx/muse_chat.rb.";
+      ready = citriVersion != "0.4.1";
     };
 
-    citri-special-token-index = {
+    citri-sparse-page-size = {
       files = [
         "pkgs/citri/package.nix"
-        "pkgs/citri/patches/special-token-index.patch"
+        "pkgs/citri/patches/sparse-page-size.patch"
       ];
-      why = "Citri searches the whole chat once per special token, which took 325 ms at 189K tokens on relic and 182 ms with the patch, on every turn. The patch is upstream's open pull request #9.";
-      removeWhen = "a Citri release includes #9 or its own fix. The probe only sees that the package moved past 0.3.7, so verify in its rx7900xtx/chat.rb.";
-      ready = citriVersion != "0.3.7";
+      why = "Citri 0.4 lays its sessions out in 4 KiB sparse pages, but RADV reports 64 KiB on the RX 7900 XTX, so the engine stops at startup with `Vulkan returned -3`. The patch is upstream pull request #19, which uses the page size the driver reports.";
+      removeWhen = "a Citri release includes #19 or fixes issue #18 another way. The probe only sees that the package moved past 0.4.1, so verify in reserve_session in its rx7900xtx/muse_glimmer.rb.";
+      ready = citriVersion != "0.4.1";
     };
 
     discord-py-self-ws-message-size = {

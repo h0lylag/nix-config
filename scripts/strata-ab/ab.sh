@@ -83,8 +83,8 @@ case $model in
     STARTUP='expert arena|experts via|PLE|ple-io|conversation cache sized|expert cache [0-9]+ slots|VRAM free with|loaded [0-9.]+ GiB at|8-bit|matrix'
     ;;
   glimmer)
-    MODEL=glimmer-ud-q4_k_xl
-    LAUNCH=/var/lib/strata/glimmer/.local/state/strata/launch/ud-q4_k_xl-256k
+    MODEL=glimmer-int4-abliterated-strata
+    LAUNCH=/var/lib/strata/glimmer/.local/state/strata/launch/int4-q4_k-256k
     STARTUP='\[glimmer\] ready|device bytes|unknown argument'
     bench_args+=(--sampled)
     [[ -z $sweep ]] || { echo "--sweep: Glimmer's engine has no per-request settings" >&2; exit 2; }

@@ -149,16 +149,6 @@ in
           home = stateDir;
           args = qwenArgs;
         };
-        # Meta's 4-bit quantization-aware weights in Unsloth's conversion. The first
-        # start downloads 19 GB, picture reader included.
-        "glimmer-ud-q4_k_xl" = {
-          id = "glimmer-ud-q4_k_xl";
-          home = glimmerDir;
-          args = glimmerArgs ++ [
-            "--model"
-            "UD-Q4_K_XL"
-          ];
-        };
         "glimmer-int4-abliterated-strata" = {
           id = "glimmer-int4-q4_k";
           home = glimmerDir;

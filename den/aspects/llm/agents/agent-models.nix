@@ -76,27 +76,11 @@ let
       output = 49152;
     }
     // qwenEffort;
-    glimmer = {
-      url = relic;
-      provider = "Strata Glimmer";
-      id = "glimmer-ud-q4_k_xl";
-      name = "Muse Glimmer 1.5 30B Q4_K_XL (Strata)";
-      output = 65536;
-    }
-    // glimmerEffort;
     glimmer_abliterated = {
       url = relic;
       provider = "Strata Glimmer Abliterated";
       id = "glimmer-int4-abliterated-strata";
       name = "Muse Glimmer 1.5 30B INT4 Abliterated (Strata)";
-      output = 65536;
-    }
-    // glimmerEffort;
-    citri = {
-      url = relic;
-      provider = "Citri";
-      id = "glimmer-int4-citri";
-      name = "Muse Glimmer 1.5 30B INT4 (Citri)";
       output = 65536;
     }
     // glimmerEffort;
@@ -154,14 +138,6 @@ let
       output = 65536;
     }
     // glimmerEffort;
-    pyroclast_qwen = {
-      url = relic;
-      provider = "Pyroclast Qwen";
-      id = "qwen3.8-flash-next-q4_k_xl-pyroclast";
-      name = "Qwen3.8 Flash Next Q4_K_XL (Pyroclast)";
-      output = 49152;
-    }
-    // qwenEffort;
     valinor = {
       url = relic;
       provider = "Valinor";

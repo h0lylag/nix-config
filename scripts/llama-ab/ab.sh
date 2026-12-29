@@ -12,9 +12,8 @@ llama-ab.service, in a sandbox (DynamicUser, ProtectSystem and the rest), with S
 it stops llama-swap. On exit the unit is stopped, compaction_proactiveness is
 restored and llama-swap runs again if it did before.
 
-An arm is parts joined by '+', for example stock, boosts+lim+dflash:
+An arm is parts joined by '+', for example stock, stock+lim+dflash:
   stock        nixpkgs' llama.cpp (relic's pkgs.llama-cpp-rocm; the default)
-  boosts       pkgs.local.llama-cpp-rdna-boosts
   lim          LimitMEMLOCK=infinity, MemorySwapMax=0
   thpoff       MemoryTHP=disable
   calm         vm.compaction_proactiveness=0
@@ -45,7 +44,7 @@ Options:
                      AGENT_ARGS passes options to agent.py
   --agent-only       run only the agent session, not the bench
 
-Environment: STOCK and BOOSTS (llama.cpp store paths), MODEL_DIR and MODEL_FILE,
+Environment: STOCK (a llama.cpp store path), MODEL_DIR and MODEL_FILE,
 DRAFT, PORT (8090). Results go to $OUT (default ~/.local/state/llama-ab/<time>).
 sudo runs systemctl, systemd-run, journalctl and sysctl writes; set SUDO_ASKPASS to
 run unattended. Compare several runs with
@@ -100,7 +99,6 @@ fi
 
 build() { nix build --no-link --print-out-paths "$flake#nixosConfigurations.relic.$1"; }
 STOCK=${STOCK:-$(build pkgs.llama-cpp-rocm)}
-BOOSTS=${BOOSTS:-}
 rocr=$(systemctl show llama-swap -p Environment --value | tr ' ' '\n' | sed -n 's/^ROCR_VISIBLE_DEVICES=//p')
 strata_share=$(systemctl show llama-swap -p Environment --value | tr ' ' '\n' |
   sed -n 's|^STRATA_HIPBLASLT_TUNING=\(.*\)/tools/hip/.*|\1|p')
@@ -166,17 +164,6 @@ start_arm() {
   for part in "${parts[@]}"; do
     case $part in
       stock) bin=$STOCK ;;
-      boosts)
-        [[ -n $BOOSTS ]] || BOOSTS=$(build pkgs.local.llama-cpp-rdna-boosts)
-        bin=$BOOSTS
-        # Its --fit does not move experts to the host by itself and refuses this model,
-        # so place them as its guide does: every layer's experts in host RAM, and its
-        # expert arena in a slab that takes the VRAM left over. The slab leaves only its
-        # headroom free: 1536 MiB by default left relic 2.0 GiB, and 5632 left 3.7 GiB at
-        # the low, during ~4K-token prompts.
-        envs+=(GGML_CUDA_SLAB_HEADROOM_MIB=6656)
-        args+=(--fit off -ngl 99 --n-cpu-moe 48)
-        ;;
       lim) lim=1 ;;
       thpoff) thpoff=1 ;;
       calm) calm=1 ;;
@@ -238,12 +225,6 @@ start_arm() {
   grep -iE 'fit|offload|buffer size|n_ctx|expert|moe|mlock|lazy|draft|spec|pinned|slab|arena|host pool|warn|error' \
     "$OUT/$arm.startup.log" | grep -v 'print_info' >"$OUT/$arm.startup.txt" || true
   head -40 "$OUT/$arm.startup.txt" | sed 's/^/    /'
-  # An arm the engine quietly ran differently measures something else: refuse it.
-  if [[ $arm != *stream* ]] && grep -q 'STREAMING the experts' "$OUT/$arm.startup.log"; then
-    echo "=== $arm: INVALID, no room for the MoE expert cache, so the experts stream from the host" |
-      tee "$OUT/$arm.invalid"
-    return 1
-  fi
 }
 
 invocation=""

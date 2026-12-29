@@ -6,17 +6,17 @@
   ninja,
 }:
 let
-  rev = "4a82951e6e322c73ef0fee49d2e4e1871f7aa912";
+  rev = "436f8e593a471d9c33b6b99c25be7ac83257c559";
 in
 stdenv.mkDerivation {
   pname = "ik-llama-cpp";
-  version = "0-unstable-2026-12-03";
+  version = "0-unstable-2026-12-27";
 
   src = fetchFromGitHub {
     owner = "ikawrakow";
     repo = "ik_llama.cpp";
     inherit rev;
-    hash = "sha256-UC9scjAs4DmkQTJ+saXZySob5Q/HBztsmY0KzxwIBP4=";
+    hash = "sha256-tsaxrqdxKP4VHH1jgjd3a9ESEcra0SDErLkHdwEO1Qo=";
   };
 
   nativeBuildInputs = [

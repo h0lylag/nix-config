@@ -30,7 +30,7 @@ let
 in
 stdenv.mkDerivation (finalAttrs: {
   pname = "strata";
-  version = "0.2.41";
+  version = "0.2.44";
 
   # The engine is in engine/ and the Python CLI and server in terminal/.
   # ggml is vendored in engine/third_party/strata-ggml, so the build fetches
@@ -39,7 +39,7 @@ stdenv.mkDerivation (finalAttrs: {
     owner = "Niko1221";
     repo = "Strata";
     tag = "v${finalAttrs.version}";
-    hash = "sha256-CrFsUtgkAO+4nJaK8qmbHR/BJwGeBe1PYmaVI3nG9Dg=";
+    hash = "sha256-pVgvqfF5INo0LFcosOcFzNHYH1freP95zX2vzYpogic=";
   };
 
   patches = [ ./patches/glimmer-history.patch ];
@@ -151,8 +151,6 @@ stdenv.mkDerivation (finalAttrs: {
     glimmer = stdenv.mkDerivation {
       pname = "strata-glimmer";
       inherit (finalAttrs) version src;
-
-      patches = [ ./patches/glimmer-image-reuse.patch ];
 
       cmakeDir = "../engine/src/glimmer";
 

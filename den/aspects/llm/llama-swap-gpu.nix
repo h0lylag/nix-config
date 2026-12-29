@@ -13,7 +13,7 @@ let
   port = 8081;
   tailnetName = "relic.tail97ca.ts.net";
   origin = "http://${tailnetName}:${toString port}";
-  # Strata's and Citri's downloads. The account and its home keep Strata's name.
+  # Strata's downloads. The account and its home keep Strata's name.
   stateDir = "/var/lib/strata";
 
   strata = import ./engines/strata.nix {
@@ -47,14 +47,7 @@ let
     sendLoadingState = true;
     models = lib.mergeAttrsList [
       strata.models
-      (import ./engines/citri.nix {
-        inherit
-          lib
-          pkgs
-          stateDir
-          tailnetName
-          ;
-      })
+      (import ./engines/citri.nix { inherit lib pkgs tailnetName; })
       (import ./engines/pyroclast.nix { inherit lib pkgs tailnetName; })
       (import ./engines/llama-cpp.nix {
         inherit lib pkgs origin;

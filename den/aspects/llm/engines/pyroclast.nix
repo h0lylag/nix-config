@@ -13,8 +13,6 @@ let
   #     --include 'NemoChonk-*-MXFP4_MOE/*.gguf' --include 'mmproj-*-BF16.gguf'
   #   hf download unsloth/NemoChonk-Nano-95B-A7B-Preview-GGUF --local-dir nemochonk \
   #     mtp-NemoChonk-Nano-95B-A7B-Preview-Q8_0.gguf
-  #   hf download unsloth/Qwen3.8-Flash-Next-GGUF --local-dir flash-next --include 'UD-Q4_K_XL/*' \
-  #     --include 'MTP/mtp-Qwen3.8-Flash-Next-shared-Q8_0.gguf' --include mmproj-BF16.gguf
   modelDir = "/mnt/nvme-970/pyroclast";
 
   # GiB of VRAM for everything else, the desktop's own share included. Automatic
@@ -36,18 +34,12 @@ let
       # 256K left under 1 GiB of VRAM free. Pyroclast shortens a context that does
       # not fit without failing, and the agents would run past its end.
       ctx = 196608;
+      # Automatic adds a margin to the VRAM in use at start, which can still include
+      # the previous model's, and then Glimmer does not fit. 6 would leave its
+      # context too little.
+      reserve = "4.5";
       # GiB of RAM for other conversations, as for Citri. The weights are all in VRAM.
       park = 40;
-    };
-    "qwen3.8-flash-next-q4_k_xl-pyroclast" = {
-      model = "${modelDir}/flash-next/UD-Q4_K_XL/Qwen3.8-Flash-Next-UD-Q4_K_XL-00001-of-00004.gguf";
-      draft = "${modelDir}/flash-next/MTP/mtp-Qwen3.8-Flash-Next-shared-Q8_0.gguf";
-      eyes = "${modelDir}/flash-next/mmproj-BF16.gguf";
-      inherit reserve;
-      # GiB of RAM. Automatic left 6 of relic's 96 available and pushed the desktop
-      # into swap; this leaves 15 and writes about 5-15% slower, with more of the
-      # rarest experts read from the SSD.
-      ram = 64;
     };
   };
 in

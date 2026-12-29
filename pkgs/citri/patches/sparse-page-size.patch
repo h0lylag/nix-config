@@ -1,0 +1,45 @@
+diff --git a/lib/citri/engine/museglimmer15/rx7900xtx/compute.rb b/lib/citri/engine/museglimmer15/rx7900xtx/compute.rb
+index 3876a0a..aded6b1 100644
+--- a/lib/citri/engine/museglimmer15/rx7900xtx/compute.rb
++++ b/lib/citri/engine/museglimmer15/rx7900xtx/compute.rb
+@@ -83,5 +83,13 @@ def self.open(bytes, shader, parent: nil, gpu_index: nil, profile_decode: false,
+         free(handle) unless lifetime
+       end
+     end
++
++    # The sparse page the driver reports (0 without sparse support), probed
++    # once with a scratch context: build-time section layouts must align to
++    # what allocate_local validates, not to an assumed 4 KiB (RADV reports
++    # 64 KiB on Mesa 26.x/RDNA3).
++    def self.sparse_page(shader = File.join(ROOT, 'build/prepare.spv'), gpu_index: nil)
++      (@sparse_pages ||= {})[gpu_index] ||= open(1 << 20, shader, gpu_index: gpu_index) { |ctx, _| region_alignment(ctx) }
++    end
+   end
+ end
+diff --git a/lib/citri/engine/museglimmer15/rx7900xtx/muse_glimmer.rb b/lib/citri/engine/museglimmer15/rx7900xtx/muse_glimmer.rb
+index c6fdfa6..672550f 100644
+--- a/lib/citri/engine/museglimmer15/rx7900xtx/muse_glimmer.rb
++++ b/lib/citri/engine/museglimmer15/rx7900xtx/muse_glimmer.rb
+@@ -777,11 +777,20 @@ def write_attention_cache(vec, blocks, ring, value: false)
+     public :session_span
+     PAGE_WORDS = 1024
+
++    # The driver's sparse page in words, at least the 4 KiB PAGE_WORDS
++    # assumed before: the whole session section is re-bound per slot, so
++    # both its ends must land on the page the driver actually reports.
++    def session_page_words
++      page = Compute.sparse_page / 4
++      page > PAGE_WORDS ? page : PAGE_WORDS
++    end
++
+     def reserve_session(words)
++      page = session_page_words
+       @session_span ||= begin
+-        @words = (@words + PAGE_WORDS-1) / PAGE_WORDS * PAGE_WORDS
++        @words = (@words + page-1) / page * page
+         first = reserve(session_parts.sum { |part| (part + 3) & ~3 })
+-        @words = (@words + PAGE_WORDS-1) / PAGE_WORDS * PAGE_WORDS
++        @words = (@words + page-1) / page * page
+         @session_next = first
+         [first, @words]
+       end
