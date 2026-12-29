@@ -21,6 +21,7 @@ in
       den.aspects.star-citizen
       den.aspects.rea
       den.aspects.llm
+      den.aspects.llm-evals
       den.aspects.omp
       den.aspects.kilo
       den.aspects.opencode

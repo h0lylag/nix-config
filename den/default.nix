@@ -44,6 +44,7 @@
     ./aspects/desktop/workstation.nix
     ./aspects/desktop/xfce.nix
     ./aspects/llm
+    ./aspects/llm/evals
     ./aspects/llm/agents/agent-bus.nix
     ./aspects/llm/agents/agent-instructions.nix
     ./aspects/llm/agents/kilo.nix
