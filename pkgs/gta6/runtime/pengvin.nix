@@ -12,6 +12,8 @@
   libpulseaudio,
   alsa-lib,
   dbus,
+  libopus,
+  libsndfile,
   stdenv,
   callPackage,
   # One line for `gta6 runners`.
@@ -62,7 +64,7 @@ writeShellApplication {
     export XDG_CACHE_HOME="$cache"
     export XDG_STATE_HOME="$state"
 
-    # The engine dlopens these by soname; /run/opengl-driver/lib carries the
+    # The engine and Kerosene dlopen these by soname; /run/opengl-driver/lib carries the
     # Vulkan driver's own libraries.
     export LD_LIBRARY_PATH="${
       lib.makeLibraryPath [
@@ -74,6 +76,8 @@ writeShellApplication {
         libpulseaudio
         alsa-lib
         dbus
+        libopus
+        libsndfile
         stdenv.cc.cc.lib
       ]
     }:/run/opengl-driver/lib''${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"

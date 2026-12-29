@@ -16,13 +16,13 @@ let
 in
 stdenvNoCC.mkDerivation (finalAttrs: {
   pname = "save-garage";
-  version = "1.62.0";
+  version = "1.69.1";
 
   src = fetchFromGitHub {
     owner = "NotHGM";
     repo = "save-garage";
     tag = "v${finalAttrs.version}";
-    hash = "sha256-LHL+/JJ7NwlHqfPpo+mrxCVkgpcwSNlalslSmrzzbIU=";
+    hash = "sha256-CCdM7ik60noFdhj6qjBi3gpv8L77KgJCJLR8QQhi0QE=";
   };
 
   nativeBuildInputs = [

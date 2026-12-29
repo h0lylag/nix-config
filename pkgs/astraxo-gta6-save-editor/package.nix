@@ -2,30 +2,41 @@
   lib,
   stdenvNoCC,
   fetchFromGitHub,
+  fetchurl,
   makeWrapper,
   python3,
   xdg-utils,
 }:
 let
   python = python3.withPackages (ps: [
+    ps.certifi
     ps.cryptography
     ps.psutil
   ]);
 in
 stdenvNoCC.mkDerivation (finalAttrs: {
   pname = "astraxo-gta6-save-editor";
-  version = "1.2.2";
+  version = "2.6.2";
 
-  # SOURCE.md maps each GTA app release to the editor source it was built from;
-  # source-1.2.2 is the editor inside release v1.6.88.
+  # SOURCE.md maps each release to the editor source it was built from.
   src = fetchFromGitHub {
     owner = "jazzbuzz";
     repo = "astraxo-gta6-save-editor";
     tag = "source-${finalAttrs.version}";
-    hash = "sha256-0TjLp9qCKjMRXpZK5Rax4TL2qCBe3KuikbY/HMbzHcA=";
+    hash = "sha256-AJ5fZQ13lml/cPl258NoMbxOSP9sPRw9Rre1trFYz9s=";
   };
 
-  nativeBuildInputs = [ makeWrapper ];
+  # The pictures, lists and face models are not under the GPL, so only the
+  # release has them. nix-update does not refresh this hash.
+  release = fetchurl {
+    url = "https://github.com/jazzbuzz/astraxo-gta6-save-editor/releases/download/v${finalAttrs.version}/AstraXoGta6Editor-${finalAttrs.version}.zip";
+    hash = "sha256-vDwKCPsO8F32gFH4jXoWxzga3sd1ZpydJsKruMt/TzI=";
+  };
+
+  nativeBuildInputs = [
+    makeWrapper
+    python
+  ];
 
   # Run from source, the editor keeps its key, pairing and saves in data/ beside
   # the code, which is read-only in the store. Use ~/GTA6SaveEditor, where
@@ -37,7 +48,12 @@ stdenvNoCC.mkDerivation (finalAttrs: {
   '';
 
   dontConfigure = true;
-  dontBuild = true;
+
+  buildPhase = ''
+    runHook preBuild
+    python3 -I tools/get_pictures.py --zip "$release" --all
+    runHook postBuild
+  '';
 
   installPhase = ''
     runHook preInstall

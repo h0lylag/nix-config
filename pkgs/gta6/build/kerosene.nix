@@ -19,24 +19,24 @@ let
   assets = fetchFromGitHub {
     owner = "ACDevkit";
     repo = "Kerosene";
-    rev = "b7c889337af42b31fd467815cd65faa8f42b17cd";
-    hash = "sha256-avCao0Arhb3HeGA5QhEfo09BmDN4o+FKhzgR0I7y7IQ=";
+    rev = "b811081d50ae3c2062f5ef79d50c26043cdca6e1";
+    hash = "sha256-oD9UjvBdrix8FVWGQTcXfCv//59wpzJmjxSGdMNRkd0=";
   };
 in
 rustPlatform.buildRustPackage (finalAttrs: {
   pname = "pengvin-kerosene";
-  version = "0.14.5-alpha-pengvin.3";
+  version = "0.15.0-alpha-pengvin.1";
 
   src = fetchFromGitea {
     domain = "git.gtahub.st";
     owner = "pengvin-community";
     repo = "pengvin-community-mods";
-    rev = "839a5e7fec15491e06da1dc12443730a799fbd3f";
-    hash = "sha256-rzNrqE6U/D0Io0beOziOXp1vdc1qcjnfmqx/mp09d9w=";
+    rev = "9138abdb4138e5117a1ebc97aa3d8c389afca93a";
+    hash = "sha256-GiHf7nm/FMkEBJN5O7DaHBKYmFrB3vJ0uslu4MmRBU8=";
   };
   # The crate has its own lock file and reaches the SDK at ../sdk.
   sourceRoot = "${finalAttrs.src.name}/kerosene";
-  cargoHash = "sha256-GVyiwEOTngL7UjXFKMk93yjaTU+xlVTsviFCsKvGBlA=";
+  cargoHash = "sha256-VYPs8H/d611Sh9bF+rhNmdhjAdxmeMG+bvE3+rq/40w=";
 
   nativeBuildInputs = [ patchelf ];
 
@@ -51,7 +51,7 @@ rustPlatform.buildRustPackage (finalAttrs: {
     rmdir $out/lib
     cp mod.toml icon.png $package/
     cp -r data $package/data
-    cp -r ${assets}/data/{banner.png,pricedown,xmas} $package/data/
+    cp -r ${assets}/data/{banner.png,xmas} $package/data/
   '';
 
   postFixup = ''

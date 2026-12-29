@@ -29,11 +29,11 @@
 
 stdenvNoCC.mkDerivation (finalAttrs: {
   pname = "ps5upload";
-  version = "14.0.1";
+  version = "14.0.12";
 
   src = fetchurl {
     url = "https://github.com/phantomptr/ps5upload/releases/download/v${finalAttrs.version}/PS5Upload-${finalAttrs.version}-linux-x64.deb";
-    hash = "sha256-2wG+8TvWp4WdMU2E45asp/b66XyrNyg4M3Hvvmp5rTg=";
+    hash = "sha256-o/T/70eV/jZlLxQgDfTU0GQ9zR7LG/f6rKVNvAOdeMU=";
   };
 
   nativeBuildInputs = [
