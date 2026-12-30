@@ -24,6 +24,7 @@
       { config, pkgs, ... }:
 
       {
+        imports = [ ./services/clock-screens.nix ];
 
         # Container static IP configuration
         networking.interfaces.eth0.useDHCP = false;
